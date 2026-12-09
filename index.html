@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Spora CAM — Управление</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="style.css?v=3" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">
+          <span class="dot"></span>
+        </div>
+        <div>
+          <h1>Spora CAM</h1>
+          <div class="brand-sub">Умная микрокамера</div>
+        </div>
+      </div>
+      <div id="userBadge" class="badge">Загрузка...</div>
+    </header>
+
+    <div id="authWarning" class="alert alert-error hidden">
+      <span class="alert-ico">!</span>
+      <span>Откройте приложение через кнопку меню в Telegram-боте.</span>
+    </div>
+
+    <div id="keyBanner" class="alert alert-warn hidden">
+      <div class="alert-body">
+        <strong>Нужен Gemini API ключ</strong>
+        <span>Без него камера не сможет распознавать фото.</span>
+      </div>
+      <button class="btn-chip-warn" onclick="switchTab('profile')">Добавить →</button>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button id="tabBtnDevices" class="tab active" onclick="switchTab('devices')">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span>Устройства</span>
+      </button>
+      <button id="tabBtnProfile" class="tab" onclick="switchTab('profile')">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+        <span>Ключ и связь</span>
+      </button>
+    </nav>
+
+    <!-- ВКЛАДКА 1: УСТРОЙСТВА -->
+    <main id="tabDevices" class="tab-content">
+      <section class="card card-claim">
+        <div class="section-head">
+          <div class="section-ico ico-cyan">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </div>
+          <div>
+            <h2>Привязать новое устройство</h2>
+            <p class="muted" style="margin:2px 0 0">Введите 6-значный код с экрана камеры</p>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <input id="claimCodeInput" type="text" inputmode="numeric" maxlength="6" placeholder="Код (6 цифр)" />
+          <input id="claimNameInput" type="text" maxlength="32" placeholder="Название" />
+        </div>
+        <button id="claimBtn" class="btn primary full" onclick="claimDevice()">Привязать камеру</button>
+      </section>
+
+      <div id="devicesList" class="stack"></div>
+    </main>
+
+    <!-- ВКЛАДКА 2: ПРОФИЛЬ И КЛЮЧ -->
+    <main id="tabProfile" class="tab-content hidden">
+      <section class="card">
+        <div class="card-header">
+          <div class="section-head">
+            <div class="section-ico ico-blue">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+            </div>
+            <h2>Gemini API Ключ</h2>
+          </div>
+          <span id="keyStatusBadge" class="pill pill-off">Не задан</span>
+        </div>
+        <p class="muted" style="margin-top:8px">
+          Один ключ работает сразу для всех ваших устройств Spora. Получить бесплатно можно в
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> (нужен VPN).
+        </p>
+        <input id="apiKeyInput" type="password" placeholder="Вставьте ключ AIzaSy..." autocomplete="off" style="margin-bottom:10px" />
+        <div class="row" style="margin-bottom:0">
+          <button id="saveKeyBtn" class="btn primary full" onclick="saveApiKey()">Сохранить и проверить</button>
+          <button id="deleteKeyBtn" class="btn danger outline hidden" onclick="deleteApiKey()">Удалить</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <div class="section-head">
+            <div class="section-ico ico-green">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h2>Ретранслятор РФ</h2>
+          </div>
+          <span id="subStatusBadge" class="pill pill-ok">Yandex Cloud</span>
+        </div>
+        <p class="muted" style="margin-top:8px">
+          Ваша камера автоматически работает через российский шлюз Yandex Cloud с резервным переключением на прямой сервер Supabase.
+        </p>
+        <button class="btn secondary full" disabled>Основной канал активен</button>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js?v=3"></script>
+</body>
+</html>

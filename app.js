@@ -1,0 +1,628 @@
+const PRIMARY_API = "https://functions.yandexcloud.net/d4e0k0cqqamgvd77vc4s";
+const FALLBACK_API = "https://zehdjfsfybbjuyvzsuvs.supabase.co/functions/v1/spora-api";
+const tg = window.Telegram?.WebApp;
+
+if (tg) {
+  tg.ready();
+  tg.expand();
+}
+
+let state = {
+  user: null,
+  devices: [],
+  models: [],
+  firmwares: []
+};
+
+const PROMPT_PRESETS = {
+  study: "Отвечай максимально кратко, по делу, без лишних вступлений, на русском языке. Не используй LaTeX, знаки доллара, эмодзи и сложный Markdown; пиши обычным текстом с простыми знаками (+, -, *, /, =). Если на фото задача или вопрос — дай сразу решение и ответ.",
+  translate: "Переведи весь текст с изображения на естественный русский язык. Выводи только перевод без комментариев, эмодзи и Markdown.",
+  brief: "Опиши одним-двумя короткими предложениями на русском языке, что изображено на фото или ответь на главный вопрос на снимке. Без разметки и спецсимволов."
+};
+
+const POWER_PRESETS = {
+  eco: {
+    label: "Эко (500 mAh)",
+    wifi_tx_power: "LOW",
+    wifi_modem_sleep: true,
+    viewfinder_fps: 6,
+    auto_dim_sec: 15,
+    camera_suspend: true,
+    sleep_timeout_sec: 120,
+    brightness: 60
+  },
+  balanced: {
+    label: "Баланс",
+    wifi_tx_power: "MID",
+    wifi_modem_sleep: true,
+    viewfinder_fps: 10,
+    auto_dim_sec: 20,
+    camera_suspend: true,
+    sleep_timeout_sec: 180,
+    brightness: 80
+  },
+  range: {
+    label: "10м+ Дальность",
+    wifi_tx_power: "HIGH",
+    wifi_modem_sleep: false,
+    viewfinder_fps: 15,
+    auto_dim_sec: 60,
+    camera_suspend: false,
+    sleep_timeout_sec: 300,
+    brightness: 100
+  }
+};
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.add("hidden"), 3000);
+}
+
+function haptic(type = "light") {
+  try {
+    tg?.HapticFeedback?.impactOccurred?.(type);
+  } catch {}
+}
+
+function switchTab(tab) {
+  haptic("light");
+  document.getElementById("tabDevices").classList.toggle("hidden", tab !== "devices");
+  document.getElementById("tabProfile").classList.toggle("hidden", tab !== "profile");
+  document.getElementById("tabBtnDevices").classList.toggle("active", tab === "devices");
+  document.getElementById("tabBtnProfile").classList.toggle("active", tab === "profile");
+}
+
+function buildApiUrl(base, route) {
+  const cleanBase = String(base || "").replace(/\/+$/, "");
+  const cleanRoute = route.startsWith("/") ? route : `/${route}`;
+  if (cleanBase.includes("functions.yandexcloud.net")) {
+    return `${cleanBase}?p=${encodeURIComponent(cleanRoute)}`;
+  }
+  return `${cleanBase}${cleanRoute}`;
+}
+
+async function apiFetch(path, options = {}) {
+  const initData = tg?.initData || "";
+  const reqInit = {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Telegram-Init-Data": initData,
+      ...(options.headers || {})
+    }
+  };
+
+  const bases = [];
+  if (PRIMARY_API && PRIMARY_API !== "YANDEX_URL_PLACEHOLDER") {
+    bases.push(PRIMARY_API);
+  }
+  if (FALLBACK_API && !bases.includes(FALLBACK_API)) {
+    bases.push(FALLBACK_API);
+  }
+
+  let lastNetErr = null;
+  for (let i = 0; i < bases.length; i++) {
+    let res;
+    try {
+      res = await fetch(buildApiUrl(bases[i], path), reqInit);
+    } catch (err) {
+      lastNetErr = err;
+      continue;
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Ошибка сервера (${res.status})`);
+    }
+    return data;
+  }
+
+  throw new Error(lastNetErr?.message || "Не удалось подключиться к серверу");
+}
+
+function formatDate(iso) {
+  if (!iso) return "не выходило в сеть";
+  const d = new Date(iso);
+  return d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function isRecentlyOnline(iso) {
+  if (!iso) return false;
+  return Date.now() - new Date(iso).getTime() < 5 * 60 * 1000;
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function detectPowerMode(cfg) {
+  const tx = (cfg.wifi_tx_power || "MID").toUpperCase();
+  const ms = cfg.wifi_modem_sleep !== false;
+  const cs = cfg.camera_suspend !== false;
+  if (tx === "HIGH" && !ms) return { key: "range", badge: "Дальность 10м+", cls: "pill-warn" };
+  if (tx === "LOW" && ms && cs && Number(cfg.viewfinder_fps ?? 10) <= 8) {
+    return { key: "eco", badge: "Макс. батарея", cls: "pill-ok" };
+  }
+  return { key: "balanced", badge: "Баланс", cls: "pill-blue" };
+}
+
+function updateBrightnessLabel(devId, value) {
+  const el = document.getElementById(`cfg-bright-val-${devId}`);
+  if (el) el.textContent = `${value}%`;
+}
+
+function updatePowerBadgeFromForm(devId) {
+  const cfg = {
+    wifi_tx_power: document.getElementById(`cfg-tx-${devId}`)?.value || "MID",
+    wifi_modem_sleep: Boolean(document.getElementById(`cfg-msleep-${devId}`)?.checked),
+    viewfinder_fps: Number(document.getElementById(`cfg-fps-${devId}`)?.value || 10),
+    camera_suspend: Boolean(document.getElementById(`cfg-csusp-${devId}`)?.checked)
+  };
+  const info = detectPowerMode(cfg);
+  const badge = document.getElementById(`power-badge-${devId}`);
+  if (badge) {
+    badge.textContent = info.badge;
+    badge.className = `pill ${info.cls}`;
+  }
+  ["eco", "balanced", "range"].forEach(k => {
+    const btn = document.getElementById(`pwr-preset-${devId}-${k}`);
+    if (btn) btn.classList.toggle("active", info.key === k);
+  });
+}
+
+function applyPowerPreset(devId, presetKey) {
+  const p = POWER_PRESETS[presetKey];
+  if (!p) return;
+  haptic("medium");
+
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.value = String(val);
+  };
+  const setChk = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.checked = Boolean(val);
+  };
+
+  setVal(`cfg-tx-${devId}`, p.wifi_tx_power);
+  setChk(`cfg-msleep-${devId}`, p.wifi_modem_sleep);
+  setVal(`cfg-fps-${devId}`, p.viewfinder_fps);
+  setVal(`cfg-dim-${devId}`, p.auto_dim_sec);
+  setChk(`cfg-csusp-${devId}`, p.camera_suspend);
+  setVal(`cfg-sleep-${devId}`, p.sleep_timeout_sec);
+  setVal(`cfg-bright-${devId}`, p.brightness);
+  updateBrightnessLabel(devId, p.brightness);
+  updatePowerBadgeFromForm(devId);
+  showToast(`Режим «${p.label}» выбран — нажмите Сохранить`);
+}
+
+async function loadState() {
+  if (!tg?.initData) {
+    document.getElementById("authWarning").classList.remove("hidden");
+    document.getElementById("userBadge").textContent = "Нет сессии TG";
+    return;
+  }
+
+  try {
+    state = await apiFetch("/api/me");
+    renderAll();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function renderAll() {
+  const u = state.user;
+  document.getElementById("userBadge").textContent = u.username ? `@${u.username}` : `ID: ${u.tg_id}`;
+
+  document.getElementById("keyBanner").classList.toggle("hidden", u.has_api_key);
+  const keyBadge = document.getElementById("keyStatusBadge");
+  keyBadge.textContent = u.has_api_key ? "Активен" : "Не задан";
+  keyBadge.className = `pill ${u.has_api_key ? "pill-ok" : "pill-off"}`;
+  document.getElementById("deleteKeyBtn").classList.toggle("hidden", !u.has_api_key);
+
+  renderDevices();
+}
+
+function renderDevices() {
+  const container = document.getElementById("devicesList");
+  if (!state.devices.length) {
+    container.innerHTML = `<div class="card"><p class="muted" style="margin:0;text-align:center">У вас пока нет привязанных устройств.</p></div>`;
+    return;
+  }
+
+  container.innerHTML = state.devices.map(dev => {
+    const cfg = dev.config_json || {};
+    const txPower = (cfg.wifi_tx_power || "MID").toUpperCase();
+    const modemSleep = cfg.wifi_modem_sleep !== false;
+    const autoDim = Number(cfg.auto_dim_sec ?? 20);
+    const vfFps = Number(cfg.viewfinder_fps ?? 10);
+    const camSuspend = cfg.camera_suspend !== false;
+    const sleepSec = Number(cfg.sleep_timeout_sec ?? 180);
+    const bright = Number(cfg.brightness ?? 100);
+    const pwr = detectPowerMode({
+      wifi_tx_power: txPower,
+      wifi_modem_sleep: modemSleep,
+      viewfinder_fps: vfFps,
+      camera_suspend: camSuspend
+    });
+
+    const modelOptions = state.models.map(m =>
+      `<option value="${escapeHtml(m.model_id)}" ${cfg.model_id === m.model_id ? "selected" : ""}>${escapeHtml(m.display_name)}</option>`
+    ).join("");
+
+    const fwOptions = state.firmwares.map(fw =>
+      `<option value="${escapeHtml(fw.id)}" ${dev.target_fw_id === fw.id ? "selected" : ""}>${escapeHtml(fw.version)} — ${escapeHtml(fw.title)} (${fw.channel})</option>`
+    ).join("");
+
+    const otaStatus = dev.target_fw_id
+      ? `<span class="pill pill-warn">Ждёт OTA</span>`
+      : `<span class="pill pill-ok">v${escapeHtml(dev.current_fw_version || "1.0")}</span>`;
+
+    const online = isRecentlyOnline(dev.last_seen_at);
+
+    return `
+      <section class="card" id="dev-${dev.id}">
+        <div class="card-header">
+          <div>
+            <h2>${escapeHtml(dev.name)}</h2>
+            <div class="device-meta">
+              <span class="status-dot ${online ? "online" : ""}"></span>
+              <span>${escapeHtml(dev.mac_address)}</span>
+              <span>·</span>
+              <span>${formatDate(dev.last_seen_at)}</span>
+            </div>
+          </div>
+          ${otaStatus}
+        </div>
+
+        <!-- НЕЙРОСЕТЬ -->
+        <div class="subpanel">
+          <div class="subpanel-head">
+            <div class="subpanel-title">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span>Нейросеть и промпт</span>
+            </div>
+          </div>
+          <div style="margin-bottom:9px">
+            <label>Модель ИИ</label>
+            <select id="cfg-model-${dev.id}">${modelOptions}</select>
+          </div>
+          <label>Инструкция для ИИ</label>
+          <div class="presets">
+            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'study')">Задачи / Шпора</button>
+            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'translate')">Переводчик</button>
+            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'brief')">Кратко</button>
+          </div>
+          <textarea id="cfg-prompt-${dev.id}">${escapeHtml(cfg.system_prompt || "")}</textarea>
+        </div>
+
+        <!-- ЭНЕРГОСБЕРЕЖЕНИЕ И ДАЛЬНОСТЬ -->
+        <div class="subpanel subpanel-power">
+          <div class="subpanel-head">
+            <div class="subpanel-title">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="6" width="18" height="12" rx="2" ry="2"/><line x1="23" y1="13" x2="23" y2="11"/></svg>
+              <span>Энергосбережение и связь</span>
+            </div>
+            <span id="power-badge-${dev.id}" class="pill ${pwr.cls}">${pwr.badge}</span>
+          </div>
+
+          <div class="power-presets">
+            <button type="button" id="pwr-preset-${dev.id}-eco" class="chip chip-power ${pwr.key === "eco" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'eco')">
+              <span>Эко</span>
+              <small>макс. батарея</small>
+            </button>
+            <button type="button" id="pwr-preset-${dev.id}-balanced" class="chip chip-power ${pwr.key === "balanced" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'balanced')">
+              <span>Баланс</span>
+              <small>на каждый день</small>
+            </button>
+            <button type="button" id="pwr-preset-${dev.id}-range" class="chip chip-power ${pwr.key === "range" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'range')">
+              <span>10м+ Wi-Fi</span>
+              <small>дальний приём</small>
+            </button>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label>Мощность Wi-Fi</label>
+              <select id="cfg-tx-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
+                <option value="LOW" ${txPower === "LOW" ? "selected" : ""}>Эко — 15 dBm (до 4 м)</option>
+                <option value="MID" ${txPower === "MID" ? "selected" : ""}>Баланс — 17 dBm (до 8 м)</option>
+                <option value="HIGH" ${txPower === "HIGH" ? "selected" : ""}>Макс — 19.5 dBm (10м+)</option>
+              </select>
+            </div>
+            <div>
+              <label>Видоискатель (FPS)</label>
+              <select id="cfg-fps-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
+                <option value="6" ${vfFps === 6 ? "selected" : ""}>6 FPS (Эко)</option>
+                <option value="10" ${vfFps === 10 ? "selected" : ""}>10 FPS (Баланс)</option>
+                <option value="15" ${vfFps === 15 ? "selected" : ""}>15 FPS (Плавно)</option>
+                <option value="20" ${vfFps === 20 ? "selected" : ""}>20 FPS (Макс)</option>
+              </select>
+            </div>
+            <div>
+              <label>Автозатемнение экрана</label>
+              <select id="cfg-dim-${dev.id}">
+                <option value="0" ${autoDim === 0 ? "selected" : ""}>Выкл (всегда ярко)</option>
+                <option value="15" ${autoDim === 15 ? "selected" : ""}>Через 15 сек</option>
+                <option value="20" ${autoDim === 20 ? "selected" : ""}>Через 20 сек</option>
+                <option value="30" ${autoDim === 30 ? "selected" : ""}>Через 30 сек</option>
+                <option value="60" ${autoDim === 60 ? "selected" : ""}>Через 60 сек</option>
+              </select>
+            </div>
+            <div>
+              <label>Автосон (Deep Sleep)</label>
+              <select id="cfg-sleep-${dev.id}">
+                <option value="0" ${sleepSec === 0 ? "selected" : ""}>Выкл</option>
+                <option value="60" ${sleepSec === 60 ? "selected" : ""}>1 минута</option>
+                <option value="120" ${sleepSec === 120 ? "selected" : ""}>2 минуты</option>
+                <option value="180" ${sleepSec === 180 ? "selected" : ""}>3 минуты</option>
+                <option value="300" ${sleepSec === 300 ? "selected" : ""}>5 минут</option>
+                <option value="600" ${sleepSec === 600 ? "selected" : ""}>10 минут</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="toggle-list">
+            <label class="toggle-row" for="cfg-msleep-${dev.id}">
+              <div class="toggle-info">
+                <strong>Сон Wi-Fi модема</strong>
+                <span>Экономит ~80 мА; отключите на слабом сигнале 10м+</span>
+              </div>
+              <span class="switch">
+                <input id="cfg-msleep-${dev.id}" type="checkbox" ${modemSleep ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
+                <span class="slider"></span>
+              </span>
+            </label>
+
+            <label class="toggle-row" for="cfg-csusp-${dev.id}">
+              <div class="toggle-info">
+                <strong>Усыплять камеру в чате</strong>
+                <span>Гасит сенсор при чтении (~100 мА экономии)</span>
+              </div>
+              <span class="switch">
+                <input id="cfg-csusp-${dev.id}" type="checkbox" ${camSuspend ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
+                <span class="slider"></span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <!-- КАМЕРА И ЭКРАН -->
+        <div class="subpanel">
+          <div class="subpanel-head">
+            <div class="subpanel-title">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>Камера и экран</span>
+            </div>
+          </div>
+
+          <div class="grid-2" style="margin-bottom:9px">
+            <div>
+              <label>Название</label>
+              <input id="cfg-name-${dev.id}" type="text" maxlength="32" value="${escapeHtml(dev.name)}" />
+            </div>
+            <div>
+              <label>Сенсор камеры</label>
+              <select id="cfg-sensor-${dev.id}">
+                <option value="AUTO" ${(cfg.camera_sensor || "AUTO") === "AUTO" ? "selected" : ""}>Авто (по чипу)</option>
+                <option value="OV3660" ${cfg.camera_sensor === "OV3660" ? "selected" : ""}>OV3660 (3 МП)</option>
+                <option value="OV2640" ${cfg.camera_sensor === "OV2640" ? "selected" : ""}>OV2640 (2 МП)</option>
+                <option value="OV5640" ${cfg.camera_sensor === "OV5640" ? "selected" : ""}>OV5640 (5 МП)</option>
+              </select>
+            </div>
+            <div>
+              <label>Качество фото</label>
+              <select id="cfg-quality-${dev.id}">
+                <option value="SXGA" ${cfg.photo_quality === "SXGA" ? "selected" : ""}>SXGA (1280×1024)</option>
+                <option value="XGA" ${cfg.photo_quality === "XGA" ? "selected" : ""}>XGA (1024×768)</option>
+                <option value="SVGA" ${cfg.photo_quality === "SVGA" ? "selected" : ""}>SVGA (800×600)</option>
+              </select>
+            </div>
+            <div>
+              <label>Поворот экрана</label>
+              <select id="cfg-srot-${dev.id}">
+                <option value="3" ${Number(cfg.screen_rotation ?? 3) === 3 ? "selected" : ""}>Перевёрнутый (180°)</option>
+                <option value="1" ${Number(cfg.screen_rotation) === 1 ? "selected" : ""}>Обычный (0°)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label>Поворот камеры</label>
+              <select id="cfg-crot-${dev.id}">
+                <option value="90" ${Number(cfg.cam_rotation ?? 90) === 90 ? "selected" : ""}>90° по часовой</option>
+                <option value="270" ${Number(cfg.cam_rotation) === 270 ? "selected" : ""}>270° (90° против)</option>
+                <option value="0" ${Number(cfg.cam_rotation) === 0 ? "selected" : ""}>0° без поворота</option>
+                <option value="180" ${Number(cfg.cam_rotation) === 180 ? "selected" : ""}>180°</option>
+              </select>
+            </div>
+            <div class="range-wrap">
+              <div class="range-top">
+                <label style="margin:0">Яркость</label>
+                <span id="cfg-bright-val-${dev.id}" class="range-val">${bright}%</span>
+              </div>
+              <input id="cfg-bright-${dev.id}" type="range" min="10" max="100" step="10" value="${bright}" oninput="updateBrightnessLabel('${dev.id}', this.value)" />
+            </div>
+          </div>
+        </div>
+
+        <!-- OTA -->
+        ${state.firmwares.length ? `
+          <div class="subpanel">
+            <div class="subpanel-head">
+              <div class="subpanel-title">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                <span>Обновление прошивки (OTA)</span>
+              </div>
+            </div>
+            <div class="row" style="margin-bottom:0">
+              <select id="fw-select-${dev.id}">${fwOptions}</select>
+              <button class="btn secondary" onclick="requestOta('${dev.id}')">Установить</button>
+            </div>
+          </div>
+        ` : ""}
+
+        <div class="actions-bar">
+          <button class="btn primary full" onclick="saveDeviceConfig('${dev.id}')">Сохранить настройки</button>
+          <button id="unbind-btn-${dev.id}" class="btn danger outline" onclick="unbindDevice('${dev.id}')">Отвязать</button>
+        </div>
+      </section>
+    `;
+  }).join("");
+}
+
+function applyPreset(devId, key) {
+  haptic("light");
+  const el = document.getElementById(`cfg-prompt-${devId}`);
+  if (el && PROMPT_PRESETS[key]) {
+    el.value = PROMPT_PRESETS[key];
+    showToast("Шаблон промпта подставлен");
+  }
+}
+
+async function claimDevice() {
+  const code = document.getElementById("claimCodeInput").value.trim();
+  const name = document.getElementById("claimNameInput").value.trim() || "Spora CAM";
+  if (code.length !== 6) return showToast("Введите ровно 6 цифр кода");
+
+  const btn = document.getElementById("claimBtn");
+  btn.disabled = true;
+  try {
+    await apiFetch("/api/devices/claim", {
+      method: "POST",
+      body: JSON.stringify({ claim_code: code, name })
+    });
+    document.getElementById("claimCodeInput").value = "";
+    document.getElementById("claimNameInput").value = "";
+    haptic("medium");
+    showToast("Устройство успешно привязано!");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function saveDeviceConfig(devId) {
+  haptic("medium");
+  try {
+    await apiFetch("/api/devices/config", {
+      method: "POST",
+      body: JSON.stringify({
+        device_id: devId,
+        name: document.getElementById(`cfg-name-${devId}`).value,
+        config: {
+          model_id: document.getElementById(`cfg-model-${devId}`).value,
+          system_prompt: document.getElementById(`cfg-prompt-${devId}`).value,
+          camera_sensor: document.getElementById(`cfg-sensor-${devId}`).value,
+          photo_quality: document.getElementById(`cfg-quality-${devId}`).value,
+          brightness: Number(document.getElementById(`cfg-bright-${devId}`).value),
+          sleep_timeout_sec: Number(document.getElementById(`cfg-sleep-${devId}`).value),
+          screen_rotation: Number(document.getElementById(`cfg-srot-${devId}`).value),
+          cam_rotation: Number(document.getElementById(`cfg-crot-${devId}`).value),
+          wifi_tx_power: document.getElementById(`cfg-tx-${devId}`).value,
+          wifi_modem_sleep: Boolean(document.getElementById(`cfg-msleep-${devId}`).checked),
+          auto_dim_sec: Number(document.getElementById(`cfg-dim-${devId}`).value),
+          viewfinder_fps: Number(document.getElementById(`cfg-fps-${devId}`).value),
+          camera_suspend: Boolean(document.getElementById(`cfg-csusp-${devId}`).checked)
+        }
+      })
+    });
+    showToast("Настройки сохранены (удерживайте Низ 1.5с на камере или перезагрузите)");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function requestOta(devId) {
+  const fwId = document.getElementById(`fw-select-${devId}`).value;
+  try {
+    const res = await apiFetch("/api/devices/ota", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId, firmware_id: fwId })
+    });
+    haptic("medium");
+    showToast(`Обновление ${res.target_version} назначено! Перезагрузите камеру.`);
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function unbindDevice(devId) {
+  const btn = document.getElementById(`unbind-btn-${devId}`);
+  if (btn.dataset.confirm !== "1") {
+    haptic("light");
+    btn.dataset.confirm = "1";
+    btn.textContent = "Точно?";
+    setTimeout(() => {
+      if (btn) {
+        btn.dataset.confirm = "0";
+        btn.textContent = "Отвязать";
+      }
+    }, 3500);
+    return;
+  }
+
+  try {
+    await apiFetch("/api/devices/unbind", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId })
+    });
+    haptic("medium");
+    showToast("Устройство отвязано и готово к передаче новому владельцу");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function saveApiKey() {
+  const key = document.getElementById("apiKeyInput").value.trim();
+  if (!key) return showToast("Вставьте API ключ");
+
+  const btn = document.getElementById("saveKeyBtn");
+  btn.disabled = true;
+  btn.textContent = "Проверяем...";
+  try {
+    await apiFetch("/api/settings/key", {
+      method: "POST",
+      body: JSON.stringify({ api_key: key })
+    });
+    document.getElementById("apiKeyInput").value = "";
+    haptic("medium");
+    showToast("Ключ проверен и зашифрован на сервере!");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Сохранить и проверить";
+  }
+}
+
+async function deleteApiKey() {
+  try {
+    await apiFetch("/api/settings/key", {
+      method: "POST",
+      body: JSON.stringify({ api_key: "" })
+    });
+    showToast("API ключ удалён");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+loadState();
