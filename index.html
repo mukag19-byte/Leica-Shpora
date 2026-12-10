@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Spora CAM — Управление</title>
+  <title>Spora CAM — Магазин и управление</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <div class="bg-glow" aria-hidden="true"></div>
@@ -18,15 +18,18 @@
         </div>
         <div>
           <h1>Spora CAM</h1>
-          <div class="brand-sub">Умная микрокамера</div>
+          <div class="brand-sub">Карманный ИИ-сканер текста</div>
         </div>
       </div>
       <div id="userBadge" class="badge">Загрузка...</div>
     </header>
 
-    <div id="authWarning" class="alert alert-error hidden">
-      <span class="alert-ico">!</span>
-      <span>Откройте приложение через кнопку меню в Telegram-боте.</span>
+    <div id="authWarning" class="alert alert-warn hidden">
+      <div class="alert-body">
+        <strong>Просмотр витрины в браузере</strong>
+        <span>Для управления камерой и оформления заказа откройте Mini App в боте @LeicaSPbot.</span>
+      </div>
+      <a class="btn-chip-warn" href="https://t.me/LeicaSPbot" target="_blank" rel="noopener" style="text-decoration:none">Открыть бота →</a>
     </div>
 
     <div id="keyBanner" class="alert alert-warn hidden">
@@ -37,16 +40,183 @@
       <button class="btn-chip-warn" onclick="switchTab('profile')">Добавить →</button>
     </div>
 
-    <nav class="tabs" role="tablist">
+    <nav class="tabs tabs-3" role="tablist">
+      <button id="tabBtnShop" class="tab" onclick="switchTab('shop')">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>
+        <span>Магазин</span>
+      </button>
       <button id="tabBtnDevices" class="tab active" onclick="switchTab('devices')">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         <span>Устройства</span>
       </button>
       <button id="tabBtnProfile" class="tab" onclick="switchTab('profile')">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
-        <span>Ключ и связь</span>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+        <span>Ключ</span>
       </button>
     </nav>
+
+    <!-- ВКЛАДКА 0: МАГАЗИН И ПРЕДЗАКАЗ -->
+    <main id="tabShop" class="tab-content hidden">
+      <div id="paymentReturnBanner" class="alert hidden"></div>
+
+      <section class="card card-hero">
+        <div class="card-header">
+          <div class="section-head">
+            <div class="section-ico ico-cyan">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="12" cy="12" r="3"/></svg>
+            </div>
+            <div>
+              <h2>Spora CAM — портативный ИИ-сканер</h2>
+              <p class="muted" style="margin:2px 0 0">Для учёбы, перевода иностранных текстов и конспектов</p>
+            </div>
+          </div>
+          <span class="pill pill-ok">В РФ без VPN</span>
+        </div>
+
+        <div class="hero-pills">
+          <span class="mini-tag">IPS 1.47" экран</span>
+          <span class="mini-tag">Макро-фокус</span>
+          <span class="mini-tag">Видео-проверка</span>
+          <span class="mini-tag">Гарантия 14 дней</span>
+        </div>
+
+        <div class="shop-steps">
+          <div class="shop-step">
+            <span class="step-num">1</span>
+            <div><strong>Бронь 1 500 ₽</strong><span>Фиксирует цену 3 700 ₽ вместо 4 000 ₽</span></div>
+          </div>
+          <div class="shop-step">
+            <span class="step-num">2</span>
+            <div><strong>Сборка и видео-тест</strong><span>До 35 дней, тест экрана и камеры на видео</span></div>
+          </div>
+          <div class="shop-step">
+            <span class="step-num">3</span>
+            <div><strong>Доплата 2 200 ₽ и отправка</strong><span>СДЭК, Почта России или Авито Доставка</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" style="margin-top:14px">
+        <div class="card-header" style="margin-bottom:10px">
+          <div class="section-head">
+            <div class="section-ico ico-blue">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+            </div>
+            <h2>Выберите вариант заказа</h2>
+          </div>
+          <span id="gatewayStatusPill" class="pill pill-blue">Предзаказ</span>
+        </div>
+
+        <div id="catalogList" class="catalog-list"></div>
+
+        <div id="orderResultCard" class="order-result hidden"></div>
+
+        <form id="orderForm" class="order-form" onsubmit="submitOrder(event)">
+          <div class="subpanel">
+            <div class="subpanel-head">
+              <div class="subpanel-title"><span>Данные получателя и доставки</span></div>
+            </div>
+
+            <div class="grid-2" style="margin-bottom:9px">
+              <div>
+                <label for="ordName">Ваше имя *</label>
+                <input id="ordName" type="text" maxlength="80" placeholder="Алексей" required />
+              </div>
+              <div>
+                <label for="ordTelegram">Ник в Telegram *</label>
+                <input id="ordTelegram" type="text" maxlength="40" placeholder="@username" required />
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-bottom:9px">
+              <div>
+                <label for="ordEmail">Email для чека *</label>
+                <input id="ordEmail" type="email" maxlength="120" placeholder="name@mail.ru" required />
+              </div>
+              <div>
+                <label for="ordQty">Количество</label>
+                <select id="ordQty" onchange="updateOrderSummary()">
+                  <option value="1">1 шт.</option>
+                  <option value="2">2 шт.</option>
+                  <option value="3">3 шт.</option>
+                  <option value="4">4 шт.</option>
+                  <option value="5">5 шт.</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-bottom:9px">
+              <div>
+                <label for="ordDelivery">Служба доставки *</label>
+                <select id="ordDelivery">
+                  <option value="СДЭК">СДЭК (ПВЗ / курьер)</option>
+                  <option value="Почта России">Почта России</option>
+                  <option value="Авито Доставка">Авито Доставка</option>
+                </select>
+              </div>
+              <div>
+                <label for="ordPayMethod">Способ оплаты</label>
+                <select id="ordPayMethod">
+                  <option value="2">СБП (QR-код)</option>
+                  <option value="10">Банковская карта РФ</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="margin-bottom:9px">
+              <label for="ordAddress">Город и адрес ПВЗ (можно уточнить позже)</label>
+              <input id="ordAddress" type="text" maxlength="300" placeholder="Например: г. Москва, ПВЗ СДЭК на ул. Ленина 10" />
+            </div>
+
+            <div>
+              <label for="ordWishes">Пожелания по настройке / номер брони</label>
+              <textarea id="ordWishes" rows="2" maxlength="500" placeholder="Например: краткие ответы, перевод с английского (или номер брони для 2-го этапа)"></textarea>
+            </div>
+          </div>
+
+          <div class="order-summary-line">
+            <div>
+              <div class="summary-caption" id="ordSummaryTitle">Spora CAM — бронь предзаказа</div>
+              <div class="summary-sub" id="ordSummarySub">Доплата 2 200 ₽ после видео-проверки</div>
+            </div>
+            <strong class="summary-price" id="ordSummaryAmount">1 500 ₽</strong>
+          </div>
+
+          <label class="consent-box" for="ordConsent">
+            <input id="ordConsent" type="checkbox" />
+            <span>
+              Я принимаю условия
+              <a href="offer.html" target="_blank" rel="noopener">Публичной оферты</a>,
+              <a href="delivery.html" target="_blank" rel="noopener">Условий оплаты, доставки и возврата</a>
+              (включая ст. 32 ЗоЗПП для предоплаты предзаказа) и соглашаюсь с
+              <a href="privacy.html" target="_blank" rel="noopener">Политикой обработки ПДн (152-ФЗ)</a>.
+            </span>
+          </label>
+
+          <button id="submitOrderBtn" type="submit" class="btn primary full" style="margin-top:10px">
+            Оформить заказ — 1 500 ₽
+          </button>
+          <p class="muted" style="margin:8px 0 0;font-size:11.5px;text-align:center">
+            Комплект: Spora CAM, ЗУ USB Type-C (без кабеля), инструкция, доступ к Mini App. Доставку оплачивает покупатель по тарифам перевозчика.
+          </p>
+        </form>
+      </section>
+
+      <section class="card" style="margin-top:14px">
+        <div class="card-header">
+          <div class="section-head">
+            <div class="section-ico ico-green">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            </div>
+            <h2>Мои заказы</h2>
+          </div>
+          <button type="button" class="chip" onclick="loadOrders()" style="padding:4px 9px;font-size:11.5px">Обновить</button>
+        </div>
+        <div id="ordersList" class="orders-list" style="margin-top:10px">
+          <p class="muted" style="margin:0;text-align:center">Загрузка заказов...</p>
+        </div>
+      </section>
+    </main>
 
     <!-- ВКЛАДКА 1: УСТРОЙСТВА -->
     <main id="tabDevices" class="tab-content">
@@ -93,7 +263,7 @@
         </div>
       </section>
 
-      <section class="card">
+      <section class="card" style="margin-top:14px">
         <div class="card-header">
           <div class="section-head">
             <div class="section-ico ico-green">
@@ -109,9 +279,23 @@
         <button class="btn secondary full" disabled>Основной канал активен</button>
       </section>
     </main>
+
+    <!-- ПРАВОВОЙ ФУТЕР (ВИДЕН ВСЕГДА) -->
+    <footer class="legal-footer">
+      <div class="legal-links">
+        <a href="offer.html" target="_blank" rel="noopener">Публичная оферта</a>
+        <a href="privacy.html" target="_blank" rel="noopener">Политика ПДн (152-ФЗ)</a>
+        <a href="delivery.html" target="_blank" rel="noopener">Доставка и возврат</a>
+        <a href="contacts.html" target="_blank" rel="noopener">Контакты и реквизиты</a>
+      </div>
+      <div class="legal-disclaimer">
+        Spora CAM — портативная электроника для личного обучения, перевода и работы с текстами. Не является средством скрытого получения информации.
+        Поддержка: <a href="https://t.me/G0LFT" target="_blank" rel="noopener">@G0LFT</a> · <a href="mailto:leicatec.help@gmail.com">leicatec.help@gmail.com</a>
+      </div>
+    </footer>
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

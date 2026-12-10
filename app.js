@@ -14,6 +14,84 @@ let state = {
   firmwares: []
 };
 
+const DEFAULT_SHOP_CATALOG = [
+  {
+    code: "preorder_deposit",
+    title: "Spora CAM — бронь предзаказа (1-й этап)",
+    short_title: "Предзаказ (бронь 1 500 ₽)",
+    order_type: "preorder_deposit",
+    amount_rub: 1500,
+    total_price_rub: 3700,
+    remainder_rub: 2200,
+    badge: "Хит · цена 3 700 ₽",
+    lead_time: "до 35 дней",
+    description:
+      "Предоплата 1 500 ₽ фиксирует место в партии и цену 3 700 ₽ (вместо 4 000 ₽ в наличии). Остаток 2 200 ₽ — после видео-проверки вашего собранного устройства.",
+    note: "Предоплата идёт на закупку комплектующих под заказ (ст. 32 ЗоЗПП)."
+  },
+  {
+    code: "preorder_full",
+    title: "Spora CAM — предзаказ (полная оплата)",
+    short_title: "Предзаказ (100% · 3 700 ₽)",
+    order_type: "preorder_full",
+    amount_rub: 3700,
+    total_price_rub: 3700,
+    remainder_rub: 0,
+    badge: "Выгодно · без доплат",
+    lead_time: "до 35 дней",
+    description:
+      "Полная оплата предзаказа сразу со скидкой 300 ₽. Приоритет в сборке и индивидуальная видео-проверка перед отправкой.",
+    note: "Доставка оплачивается при получении по тарифу выбранной службы."
+  },
+  {
+    code: "instock",
+    title: "Spora CAM — покупка из наличия",
+    short_title: "Из наличия (4 000 ₽)",
+    order_type: "instock",
+    amount_rub: 4000,
+    total_price_rub: 4000,
+    remainder_rub: 0,
+    badge: "Быстрая отправка",
+    lead_time: "1–3 рабочих дня",
+    description:
+      "Готовый собранный и проверенный портативный ИИ-сканер текста Spora CAM в 3D-печатном корпусе. Гарантия 14 дней.",
+    note: "Отправка в течение 1–3 рабочих дней после подтверждения оплаты."
+  },
+  {
+    code: "preorder_final",
+    title: "Spora CAM — доплата 2-го этапа предзаказа",
+    short_title: "Доплата 2-го этапа (2 200 ₽)",
+    order_type: "preorder_final",
+    amount_rub: 2200,
+    total_price_rub: 3700,
+    remainder_rub: 0,
+    badge: "После видео-проверки",
+    lead_time: "Отправка 1–3 дня",
+    description:
+      "Окончательный расчёт 2 200 ₽ для покупателей, ранее оплативших бронь 1 500 ₽. Укажите номер брони в комментарии.",
+    note: "После оплаты передаём посылку в доставку и высылаем трек-номер."
+  }
+];
+
+let shopState = {
+  products: DEFAULT_SHOP_CATALOG,
+  selectedCode: "preorder_deposit",
+  plategaEnabled: false,
+  orders: [],
+  ordersLoaded: false
+};
+
+const ORDER_STATUS_UI = {
+  awaiting_payment: { label: "Ожидает оплаты", cls: "pill-warn" },
+  awaiting_manager: { label: "Заявка принята", cls: "pill-blue" },
+  paid: { label: "Оплачен", cls: "pill-ok" },
+  assembled: { label: "Собран и проверен", cls: "pill-ok" },
+  shipped: { label: "Отправлен", cls: "pill-ok" },
+  canceled: { label: "Отменён", cls: "pill-off" },
+  disputed: { label: "На проверке", cls: "pill-warn" },
+  refunded: { label: "Возврат", cls: "pill-off" }
+};
+
 const PROMPT_PRESETS = {
   study: "Отвечай максимально кратко, по делу, без лишних вступлений, на русском языке. Не используй LaTeX, знаки доллара, эмодзи и сложный Markdown; пиши обычным текстом с простыми знаками (+, -, *, /, =). Если на фото задача или вопрос — дай сразу решение и ответ.",
   translate: "Переведи весь текст с изображения на естественный русский язык. Выводи только перевод без комментариев, эмодзи и Markdown.",
@@ -69,10 +147,16 @@ function haptic(type = "light") {
 
 function switchTab(tab) {
   haptic("light");
+  document.getElementById("tabShop").classList.toggle("hidden", tab !== "shop");
   document.getElementById("tabDevices").classList.toggle("hidden", tab !== "devices");
   document.getElementById("tabProfile").classList.toggle("hidden", tab !== "profile");
+  document.getElementById("tabBtnShop").classList.toggle("active", tab === "shop");
   document.getElementById("tabBtnDevices").classList.toggle("active", tab === "devices");
   document.getElementById("tabBtnProfile").classList.toggle("active", tab === "profile");
+
+  if (tab === "shop" && tg?.initData && !shopState.ordersLoaded) {
+    loadOrders();
+  }
 }
 
 function buildApiUrl(base, route) {
@@ -204,15 +288,43 @@ function applyPowerPreset(devId, presetKey) {
 }
 
 async function loadState() {
+  renderCatalog();
+  loadShopCatalog();
+  handlePaymentReturnQuery();
+
   if (!tg?.initData) {
     document.getElementById("authWarning").classList.remove("hidden");
-    document.getElementById("userBadge").textContent = "Нет сессии TG";
+    document.getElementById("userBadge").textContent = "Витрина";
+    document.getElementById("ordersList").innerHTML =
+      `<p class="muted" style="margin:0;text-align:center">История заказов доступна внутри Telegram-бота <a href="https://t.me/LeicaSPbot" target="_blank" rel="noopener">@LeicaSPbot</a>.</p>`;
+    switchTab("shop");
     return;
+  }
+
+  const tgUser = tg.initDataUnsafe?.user;
+  if (tgUser) {
+    const nameInput = document.getElementById("ordName");
+    const tgInput = document.getElementById("ordTelegram");
+    if (nameInput && !nameInput.value && tgUser.first_name) {
+      nameInput.value = tgUser.first_name;
+    }
+    if (tgInput && !tgInput.value && tgUser.username) {
+      tgInput.value = `@${tgUser.username}`;
+    }
+  }
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialTab = urlParams.get("tab");
+  if (initialTab === "shop" || initialTab === "profile" || initialTab === "devices") {
+    switchTab(initialTab);
   }
 
   try {
     state = await apiFetch("/api/me");
     renderAll();
+    if (initialTab === "shop" || !state.devices.length) {
+      loadOrders();
+    }
   } catch (err) {
     showToast(err.message);
   }
@@ -297,7 +409,7 @@ function renderDevices() {
           </div>
           <label>Инструкция для ИИ</label>
           <div class="presets">
-            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'study')">Задачи / Шпора</button>
+            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'study')">Учёба / Задачи</button>
             <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'translate')">Переводчик</button>
             <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'brief')">Кратко</button>
           </div>
@@ -623,6 +735,249 @@ async function deleteApiKey() {
   } catch (err) {
     showToast(err.message);
   }
+}
+
+// ============================================================================
+// МАГАЗИН, ПРЕДЗАКАЗ И ЗАКАЗЫ
+// ============================================================================
+function formatRubUi(val) {
+  return `${Math.round(Number(val) || 0).toLocaleString("ru-RU").replace(/,/g, " ")} ₽`;
+}
+
+function handlePaymentReturnQuery() {
+  const params = new URLSearchParams(window.location.search);
+  const payment = params.get("payment");
+  const orderNum = params.get("order") || "";
+  const banner = document.getElementById("paymentReturnBanner");
+  if (!banner || !payment) return;
+
+  if (payment === "success") {
+    banner.className = "alert alert-ok";
+    banner.innerHTML = `<div class="alert-body"><strong>Оплата принята${orderNum ? ` · #${escapeHtml(orderNum)}` : ""}</strong><span>Статус заказа обновится автоматически в течение минуты. Уведомление придёт в чат бота.</span></div>`;
+  } else if (payment === "failed") {
+    banner.className = "alert alert-error";
+    banner.innerHTML = `<div class="alert-body"><strong>Оплата не завершена${orderNum ? ` · #${escapeHtml(orderNum)}` : ""}</strong><span>Вы можете повторить оплату из списка «Мои заказы» ниже или написать @G0LFT.</span></div>`;
+  }
+}
+
+async function loadShopCatalog() {
+  try {
+    const data = await apiFetch("/api/shop/catalog");
+    if (Array.isArray(data.products) && data.products.length) {
+      shopState.products = data.products;
+    }
+    shopState.plategaEnabled = Boolean(data.platega_enabled);
+    const pill = document.getElementById("gatewayStatusPill");
+    if (pill) {
+      pill.textContent = shopState.plategaEnabled ? "Онлайн-оплата" : "Предзаказ";
+      pill.className = `pill ${shopState.plategaEnabled ? "pill-ok" : "pill-blue"}`;
+    }
+    renderCatalog();
+  } catch {
+    // Fallback catalog is already rendered
+  }
+}
+
+function selectProduct(code) {
+  haptic("light");
+  shopState.selectedCode = code;
+  renderCatalog();
+}
+
+function renderCatalog() {
+  const container = document.getElementById("catalogList");
+  if (!container) return;
+
+  container.innerHTML = shopState.products
+    .map(p => {
+      const selected = p.code === shopState.selectedCode;
+      return `
+        <button type="button" class="product-card ${selected ? "selected" : ""}" onclick="selectProduct('${escapeHtml(p.code)}')">
+          <div class="product-top">
+            <div class="product-title">${escapeHtml(p.title)}</div>
+            <div class="product-price">${formatRubUi(p.amount_rub)}</div>
+          </div>
+          <div class="product-badges">
+            <span class="pill ${selected ? "pill-blue" : "pill-off"}">${escapeHtml(p.badge)}</span>
+            <span class="pill pill-off">${escapeHtml(p.lead_time)}</span>
+          </div>
+          <div class="product-desc">${escapeHtml(p.description)}</div>
+        </button>
+      `;
+    })
+    .join("");
+
+  updateOrderSummary();
+}
+
+function updateOrderSummary() {
+  const product = shopState.products.find(p => p.code === shopState.selectedCode) || shopState.products[0];
+  if (!product) return;
+
+  const qty = Math.max(1, Math.min(5, Number(document.getElementById("ordQty")?.value || 1)));
+  const amount = product.amount_rub * qty;
+  const rem = (product.remainder_rub || 0) * qty;
+
+  const titleEl = document.getElementById("ordSummaryTitle");
+  const subEl = document.getElementById("ordSummarySub");
+  const priceEl = document.getElementById("ordSummaryAmount");
+  const btnEl = document.getElementById("submitOrderBtn");
+
+  if (titleEl) titleEl.textContent = `${product.short_title}${qty > 1 ? ` × ${qty}` : ""}`;
+  if (subEl) {
+    subEl.textContent =
+      rem > 0
+        ? `Доплата после видео-проверки: ${formatRubUi(rem)} · всего ${formatRubUi(product.total_price_rub * qty)}`
+        : product.note || `Срок: ${product.lead_time}`;
+  }
+  if (priceEl) priceEl.textContent = formatRubUi(amount);
+  if (btnEl) {
+    btnEl.textContent = shopState.plategaEnabled
+      ? `Перейти к оплате — ${formatRubUi(amount)}`
+      : `Оформить заказ — ${formatRubUi(amount)}`;
+  }
+}
+
+function openExternalUrl(url) {
+  if (!url) return;
+  if (tg?.openLink) {
+    tg.openLink(url);
+  } else {
+    window.open(url, "_blank", "noopener");
+  }
+}
+
+async function submitOrder(event) {
+  event.preventDefault();
+  if (!tg?.initData) {
+    showToast("Откройте магазин внутри Telegram-бота @LeicaSPbot");
+    openExternalUrl("https://t.me/LeicaSPbot?start=shop");
+    return;
+  }
+
+  const name = document.getElementById("ordName").value.trim();
+  const telegram = document.getElementById("ordTelegram").value.trim();
+  const email = document.getElementById("ordEmail").value.trim();
+  const quantity = Number(document.getElementById("ordQty").value || 1);
+  const delivery = document.getElementById("ordDelivery").value;
+  const paymentMethod = Number(document.getElementById("ordPayMethod").value || 2);
+  const address = document.getElementById("ordAddress").value.trim();
+  const wishes = document.getElementById("ordWishes").value.trim();
+  const consent = document.getElementById("ordConsent").checked;
+
+  if (name.length < 2) return showToast("Укажите ваше имя");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return showToast("Укажите корректный Email для чека");
+  if (!consent) return showToast("Примите Публичную оферту и Политику ПДн");
+
+  const btn = document.getElementById("submitOrderBtn");
+  btn.disabled = true;
+  btn.textContent = "Оформляем заказ...";
+
+  try {
+    const res = await apiFetch("/api/orders/create", {
+      method: "POST",
+      body: JSON.stringify({
+        product_code: shopState.selectedCode,
+        quantity,
+        customer_name: name,
+        customer_telegram: telegram,
+        customer_email: email,
+        delivery_method: delivery,
+        delivery_address: address,
+        wishes,
+        payment_method: paymentMethod,
+        consent_accepted: true
+      })
+    });
+
+    const order = res.order;
+    haptic("medium");
+    showToast(`Заказ #${order.order_number} создан!`);
+
+    const box = document.getElementById("orderResultCard");
+    if (box) {
+      box.classList.remove("hidden");
+      if (order.payment_url) {
+        box.innerHTML = `
+          <h3>Заказ #${escapeHtml(order.order_number)} создан</h3>
+          <p>Нажмите кнопку ниже для перехода на защищённую страницу оплаты (${formatRubUi(order.amount_rub)}).</p>
+          <button type="button" class="btn primary full" onclick="openExternalUrl('${escapeHtml(order.payment_url)}')">
+            💳 Оплатить ${formatRubUi(order.amount_rub)}
+          </button>
+        `;
+        openExternalUrl(order.payment_url);
+      } else {
+        box.innerHTML = `
+          <h3>Заявка #${escapeHtml(order.order_number)} принята!</h3>
+          <p>
+            Позиция: <strong>${escapeHtml(order.product_title)}</strong> (${formatRubUi(order.amount_rub)}).<br/>
+            Онлайн-шлюз находится на финальной активации банком — мы отправили детали заказа вам в чат бота.
+            Для завершения оплаты напишите менеджеру <strong>@G0LFT</strong>.
+          </p>
+          <button type="button" class="btn primary full" onclick="openExternalUrl('https://t.me/G0LFT')">
+            💬 Написать менеджеру @G0LFT
+          </button>
+        `;
+      }
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    await loadOrders();
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    btn.disabled = false;
+    updateOrderSummary();
+  }
+}
+
+async function loadOrders() {
+  const container = document.getElementById("ordersList");
+  if (!container) return;
+  if (!tg?.initData) return;
+
+  try {
+    const res = await apiFetch("/api/orders");
+    shopState.orders = Array.isArray(res.orders) ? res.orders : [];
+    shopState.ordersLoaded = true;
+    renderOrders();
+  } catch (err) {
+    container.innerHTML = `<p class="muted" style="margin:0;text-align:center">${escapeHtml(err.message)}</p>`;
+  }
+}
+
+function renderOrders() {
+  const container = document.getElementById("ordersList");
+  if (!container) return;
+
+  if (!shopState.orders.length) {
+    container.innerHTML = `<p class="muted" style="margin:0;text-align:center">У вас пока нет оформленных заказов.</p>`;
+    return;
+  }
+
+  container.innerHTML = shopState.orders
+    .map(o => {
+      const ui = ORDER_STATUS_UI[o.status] || { label: o.status, cls: "pill-off" };
+      const payBtn =
+        o.payment_url && o.status === "awaiting_payment"
+          ? `<button type="button" class="btn primary full" style="margin-top:8px" onclick="openExternalUrl('${escapeHtml(o.payment_url)}')">💳 Оплатить ${formatRubUi(o.amount_rub)}</button>`
+          : "";
+      return `
+        <div class="order-item">
+          <div class="order-item-head">
+            <span class="order-item-num">#${escapeHtml(o.order_number)} · ${formatRubUi(o.amount_rub)}</span>
+            <span class="pill ${ui.cls}">${escapeHtml(ui.label)}</span>
+          </div>
+          <div class="order-item-meta">
+            <div>${escapeHtml(o.product_title)}${o.quantity > 1 ? ` ×${o.quantity}` : ""}</div>
+            <div>Доставка: ${escapeHtml(o.delivery_method)}${o.delivery_address ? ` (${escapeHtml(o.delivery_address)})` : ""}</div>
+            <div>Дата: ${formatDate(o.created_at)}</div>
+          </div>
+          ${payBtn}
+        </div>
+      `;
+    })
+    .join("");
 }
 
 loadState();
