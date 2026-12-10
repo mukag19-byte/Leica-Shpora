@@ -147,16 +147,14 @@ function haptic(type = "light") {
 
 function switchTab(tab) {
   haptic("light");
-  document.getElementById("tabShop").classList.toggle("hidden", tab !== "shop");
-  document.getElementById("tabDevices").classList.toggle("hidden", tab !== "devices");
-  document.getElementById("tabProfile").classList.toggle("hidden", tab !== "profile");
-  document.getElementById("tabBtnShop").classList.toggle("active", tab === "shop");
-  document.getElementById("tabBtnDevices").classList.toggle("active", tab === "devices");
-  document.getElementById("tabBtnProfile").classList.toggle("active", tab === "profile");
-
-  if (tab === "shop" && tg?.initData && !shopState.ordersLoaded) {
-    loadOrders();
-  }
+  const tabDevices = document.getElementById("tabDevices");
+  const tabProfile = document.getElementById("tabProfile");
+  const btnDevices = document.getElementById("tabBtnDevices");
+  const btnProfile = document.getElementById("tabBtnProfile");
+  if (tabDevices) tabDevices.classList.toggle("hidden", tab !== "devices");
+  if (tabProfile) tabProfile.classList.toggle("hidden", tab !== "profile");
+  if (btnDevices) btnDevices.classList.toggle("active", tab === "devices");
+  if (btnProfile) btnProfile.classList.toggle("active", tab === "profile");
 }
 
 function buildApiUrl(base, route) {
@@ -288,43 +286,15 @@ function applyPowerPreset(devId, presetKey) {
 }
 
 async function loadState() {
-  renderCatalog();
-  loadShopCatalog();
-  handlePaymentReturnQuery();
-
   if (!tg?.initData) {
     document.getElementById("authWarning").classList.remove("hidden");
-    document.getElementById("userBadge").textContent = "Витрина";
-    document.getElementById("ordersList").innerHTML =
-      `<p class="muted" style="margin:0;text-align:center">История заказов доступна внутри Telegram-бота <a href="https://t.me/LeicaSPbot" target="_blank" rel="noopener">@LeicaSPbot</a>.</p>`;
-    switchTab("shop");
+    document.getElementById("userBadge").textContent = "Нет сессии TG";
     return;
-  }
-
-  const tgUser = tg.initDataUnsafe?.user;
-  if (tgUser) {
-    const nameInput = document.getElementById("ordName");
-    const tgInput = document.getElementById("ordTelegram");
-    if (nameInput && !nameInput.value && tgUser.first_name) {
-      nameInput.value = tgUser.first_name;
-    }
-    if (tgInput && !tgInput.value && tgUser.username) {
-      tgInput.value = `@${tgUser.username}`;
-    }
-  }
-
-  const urlParams = new URLSearchParams(window.location.search);
-  const initialTab = urlParams.get("tab");
-  if (initialTab === "shop" || initialTab === "profile" || initialTab === "devices") {
-    switchTab(initialTab);
   }
 
   try {
     state = await apiFetch("/api/me");
     renderAll();
-    if (initialTab === "shop" || !state.devices.length) {
-      loadOrders();
-    }
   } catch (err) {
     showToast(err.message);
   }
