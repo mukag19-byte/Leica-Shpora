@@ -856,3 +856,114 @@ input[type="range"] {
 .legal-disclaimer a {
   color: var(--text);
 }
+
+
+/* Notes & Camera Gallery inside Device Card */
+.notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.note-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.note-row-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.note-row-title {
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-row-meta {
+  font-size: 11px;
+  color: var(--hint);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.btn-mini-del {
+  border: 1px solid rgba(239, 68, 68, 0.38);
+  background: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.char-counter {
+  font-size: 11px;
+  color: var(--hint);
+  text-align: right;
+  margin: 3px 0 8px;
+}
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.gallery-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.gallery-thumb {
+  width: 100%;
+  height: 92px;
+  object-fit: cover;
+  background: #090d12;
+  cursor: pointer;
+  display: block;
+}
+
+.gallery-card-foot {
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gallery-card-meta {
+  font-size: 11px;
+  color: var(--hint);
+  display: flex;
+  justify-content: space-between;
+}
+
+.gallery-card-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.gallery-card-actions .btn {
+  padding: 6px 8px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}

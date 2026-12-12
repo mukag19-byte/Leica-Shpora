@@ -517,7 +517,7 @@ function renderDevices() {
             </div>
           </div>
 
-          <div class="grid-2">
+          <div class="grid-2" style="margin-bottom:9px">
             <div>
               <label>Поворот камеры</label>
               <select id="cfg-crot-${dev.id}">
@@ -527,15 +527,103 @@ function renderDevices() {
                 <option value="180" ${Number(cfg.cam_rotation) === 180 ? "selected" : ""}>180°</option>
               </select>
             </div>
-            <div class="range-wrap">
-              <div class="range-top">
-                <label style="margin:0">Яркость</label>
-                <span id="cfg-bright-val-${dev.id}" class="range-val">${bright}%</span>
-              </div>
-              <input id="cfg-bright-${dev.id}" type="range" min="10" max="100" step="10" value="${bright}" oninput="updateBrightnessLabel('${dev.id}', this.value)" />
+            <div>
+              <label>Размер текста</label>
+              <select id="cfg-tsize-${dev.id}">
+                <option value="SMALL" ${(cfg.text_size || "MEDIUM").toUpperCase() === "SMALL" ? "selected" : ""}>Мелкий (5×8 — макс. текста)</option>
+                <option value="MEDIUM" ${(cfg.text_size || "MEDIUM").toUpperCase() === "MEDIUM" ? "selected" : ""}>Средний (стандарт)</option>
+                <option value="LARGE" ${(cfg.text_size || "MEDIUM").toUpperCase() === "LARGE" ? "selected" : ""}>Крупный (9×15)</option>
+              </select>
             </div>
           </div>
+
+          <div class="range-wrap">
+            <div class="range-top">
+              <label style="margin:0">Яркость</label>
+              <span id="cfg-bright-val-${dev.id}" class="range-val">${bright}%</span>
+            </div>
+            <input id="cfg-bright-${dev.id}" type="range" min="10" max="100" step="10" value="${bright}" oninput="updateBrightnessLabel('${dev.id}', this.value)" />
+          </div>
         </div>
+
+        <!-- ЛОКАЛЬНЫЕ ЗАМЕТКИ (ДО 5 ШТ., ХРАНЯТСЯ НА УСТРОЙСТВЕ) -->
+        ${(() => {
+          const notes = Array.isArray(dev.notes_meta) ? dev.notes_meta : [];
+          const notesRows = notes.length
+            ? `<div class="notes-list">${notes.map(n => `
+                <div class="note-row">
+                  <div class="note-row-info">
+                    <div class="note-row-title">${escapeHtml(n.title)}</div>
+                    <div class="note-row-meta">
+                      <span>${Number(n.chars || 0)} симв.</span>
+                      <span class="pill ${n.status === "synced" ? "pill-ok" : "pill-warn"}" style="padding:1px 6px;font-size:10px">${n.status === "synced" ? "На камере" : "Ждёт синхр."}</span>
+                    </div>
+                  </div>
+                  <button type="button" class="btn-mini-del" onclick="deleteDeviceNote('${dev.id}', '${escapeHtml(n.id)}')">Удалить</button>
+                </div>
+              `).join("")}</div>`
+            : `<p class="muted" style="margin:0 0 9px;font-size:12px">Заметок пока нет. Текст передаётся в память камеры и сразу удаляется с сервера (остаются только заголовки).</p>`;
+
+          const addForm = notes.length < 5 ? `
+            <input id="note-title-${dev.id}" type="text" maxlength="48" placeholder="Заголовок заметки" style="margin-bottom:7px" />
+            <textarea id="note-body-${dev.id}" maxlength="5000" rows="3" placeholder="Текст заметки до 5000 символов (поддерживается LaTeX $...$)..." oninput="updateNoteCounter('${dev.id}')"></textarea>
+            <div id="note-cnt-${dev.id}" class="char-counter">0 / 5000 симв.</div>
+            <button id="note-save-btn-${dev.id}" type="button" class="btn secondary full" onclick="saveDeviceNote('${dev.id}')">Записать заметку на камеру</button>
+          ` : `<p class="muted" style="margin:0;font-size:12px">Заполнено 5/5 заметок. Удалите лишнюю, чтобы добавить новую.</p>`;
+
+          return `
+            <div class="subpanel">
+              <div class="subpanel-head">
+                <div class="subpanel-title">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                  <span>Заметки на камере</span>
+                </div>
+                <span class="pill pill-blue">${notes.length} / 5</span>
+              </div>
+              ${notesRows}
+              ${addForm}
+            </div>
+          `;
+        })()}
+
+        <!-- ГАЛЕРЕЯ С ПРОСТОЙ КАМЕРЫ (ДО 5 ФОТО) -->
+        ${(() => {
+          const photos = Array.isArray(dev.gallery_meta) ? dev.gallery_meta : [];
+          const grid = photos.length
+            ? `<div class="gallery-grid">${photos.map(ph => `
+                <div class="gallery-card">
+                  ${ph.url ? `<img class="gallery-thumb" src="${escapeHtml(ph.url)}" alt="Фото" onclick="openExternalUrl('${escapeHtml(ph.url)}')" />` : `<div class="gallery-thumb"></div>`}
+                  <div class="gallery-card-foot">
+                    <div class="gallery-card-meta">
+                      <span>${Math.max(1, Math.round((ph.size || 0) / 1024))} КБ</span>
+                      <span>${ph.uploaded_at ? formatDate(ph.uploaded_at) : ""}</span>
+                    </div>
+                    <div class="gallery-card-actions">
+                      ${ph.url ? `<button type="button" class="btn primary full" onclick="openExternalUrl('${escapeHtml(ph.url)}')">Сохранить</button>` : ""}
+                      <button type="button" class="btn danger outline" onclick="deleteGalleryPhoto('${dev.id}', '${escapeHtml(ph.id)}')">✕</button>
+                    </div>
+                  </div>
+                </div>
+              `).join("")}</div>`
+            : `<p class="muted" style="margin:0 0 9px;font-size:12px">Перенесённых снимков пока нет. Сделайте фото в приложении «Фотокамера» на устройстве (Средняя+Низ 2с) и нажмите «Отправить на телефон» или запросите выгрузку ниже.</p>`;
+
+          return `
+            <div class="subpanel">
+              <div class="subpanel-head">
+                <div class="subpanel-title">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  <span>Галерея камеры</span>
+                </div>
+                <span class="pill ${dev.gallery_pull_req ? "pill-warn" : "pill-off"}">${dev.gallery_pull_req ? "Ждёт выгрузку" : `${photos.length} / 5`}</span>
+              </div>
+              ${grid}
+              <div class="row" style="margin-bottom:0">
+                <button type="button" class="btn secondary full" onclick="requestGalleryPull('${dev.id}')">Запросить фото с камеры</button>
+                <button type="button" class="btn secondary" onclick="loadState()">↻</button>
+              </div>
+            </div>
+          `;
+        })()}
 
         <!-- OTA -->
         ${state.firmwares.length ? `
@@ -609,6 +697,7 @@ async function saveDeviceConfig(devId) {
           camera_sensor: document.getElementById(`cfg-sensor-${devId}`).value,
           photo_quality: document.getElementById(`cfg-quality-${devId}`).value,
           brightness: Number(document.getElementById(`cfg-bright-${devId}`).value),
+          text_size: document.getElementById(`cfg-tsize-${devId}`).value,
           sleep_timeout_sec: Number(document.getElementById(`cfg-sleep-${devId}`).value),
           screen_rotation: Number(document.getElementById(`cfg-srot-${devId}`).value),
           cam_rotation: Number(document.getElementById(`cfg-crot-${devId}`).value),
@@ -621,6 +710,84 @@ async function saveDeviceConfig(devId) {
       })
     });
     showToast("Настройки сохранены (удерживайте Низ 1.5с на камере или перезагрузите)");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function updateNoteCounter(devId) {
+  const ta = document.getElementById(`note-body-${devId}`);
+  const el = document.getElementById(`note-cnt-${devId}`);
+  if (ta && el) {
+    el.textContent = `${ta.value.length} / 5000 симв.`;
+  }
+}
+
+async function saveDeviceNote(devId) {
+  const titleEl = document.getElementById(`note-title-${devId}`);
+  const bodyEl = document.getElementById(`note-body-${devId}`);
+  const title = (titleEl?.value || "").trim();
+  const body = (bodyEl?.value || "").trim();
+  if (!title) return showToast("Введите заголовок заметки");
+  if (!body) return showToast("Введите текст заметки");
+  if (body.length > 5000) return showToast("Максимум 5000 символов");
+
+  const btn = document.getElementById(`note-save-btn-${devId}`);
+  if (btn) btn.disabled = true;
+  haptic("medium");
+  try {
+    await apiFetch("/api/devices/notes/save", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId, title, body })
+    });
+    if (titleEl) titleEl.value = "";
+    if (bodyEl) bodyEl.value = "";
+    showToast("Заметка поставлена в очередь! Зажмите Низ (1.5с) на камере или «Обновить» в Заметках.");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function deleteDeviceNote(devId, noteId) {
+  haptic("light");
+  try {
+    await apiFetch("/api/devices/notes/delete", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId, id: noteId })
+    });
+    showToast("Заметка удалена (удалится с камеры при синхронизации)");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function requestGalleryPull(devId) {
+  haptic("medium");
+  try {
+    await apiFetch("/api/devices/gallery/pull", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId })
+    });
+    showToast("Запрос отправлен! На камере зажмите Низ (1.5с) для выгрузки фото.");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function deleteGalleryPhoto(devId, photoId) {
+  haptic("light");
+  try {
+    await apiFetch("/api/devices/gallery/delete", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId, photo_id: photoId })
+    });
+    showToast("Фото удалено с сервера");
     await loadState();
   } catch (err) {
     showToast(err.message);
