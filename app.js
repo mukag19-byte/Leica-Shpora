@@ -197,7 +197,10 @@ async function apiFetch(path, options = {}) {
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.error || `Ошибка сервера (${res.status})`);
+      const err = new Error(data.error || `Ошибка сервера (${res.status})`);
+      err.status = res.status;
+      err.data = data;
+      throw err;
     }
     return data;
   }
@@ -659,20 +662,51 @@ function applyPreset(devId, key) {
   }
 }
 
+let pendingClaimDeviceId = null;
+
+function resetClaimFlow(clearCode = false) {
+  pendingClaimDeviceId = null;
+  document.getElementById("claimStep1")?.classList.remove("hidden");
+  document.getElementById("claimConfirmBox")?.classList.add("hidden");
+  const confirmEl = document.getElementById("claimConfirmInput");
+  if (confirmEl) confirmEl.value = "";
+  if (clearCode) {
+    const codeEl = document.getElementById("claimCodeInput");
+    if (codeEl) codeEl.value = "";
+  }
+}
+
 async function claimDevice() {
-  const code = document.getElementById("claimCodeInput").value.trim();
+  const raw = document.getElementById("claimCodeInput").value || "";
+  const code = raw.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
   const name = document.getElementById("claimNameInput").value.trim() || "Spora CAM";
-  if (code.length !== 6) return showToast("Введите ровно 6 цифр кода");
+  if (code.length !== 6) return showToast("Введите ровно 6 символов кода (буквы и цифры)");
 
   const btn = document.getElementById("claimBtn");
   btn.disabled = true;
   try {
-    await apiFetch("/api/devices/claim", {
+    const res = await apiFetch("/api/devices/claim", {
       method: "POST",
       body: JSON.stringify({ claim_code: code, name })
     });
+    if (res.step === "confirm" && res.device_id) {
+      pendingClaimDeviceId = res.device_id;
+      const tgEl = document.getElementById("claimConfirmTg");
+      if (tgEl) tgEl.textContent = res.tg_label || "ваш аккаунт";
+      document.getElementById("claimStep1")?.classList.add("hidden");
+      document.getElementById("claimConfirmBox")?.classList.remove("hidden");
+      const confirmEl = document.getElementById("claimConfirmInput");
+      if (confirmEl) {
+        confirmEl.value = "";
+        setTimeout(() => confirmEl.focus(), 60);
+      }
+      haptic("medium");
+      showToast("Код найден! Введите 4 английские буквы с экрана камеры");
+      return;
+    }
     document.getElementById("claimCodeInput").value = "";
     document.getElementById("claimNameInput").value = "";
+    resetClaimFlow(true);
     haptic("medium");
     showToast("Устройство успешно привязано!");
     await loadState();
@@ -681,6 +715,51 @@ async function claimDevice() {
   } finally {
     btn.disabled = false;
   }
+}
+
+async function confirmClaimDevice() {
+  if (!pendingClaimDeviceId) {
+    resetClaimFlow(false);
+    return;
+  }
+  const raw = document.getElementById("claimConfirmInput").value || "";
+  const letters = raw.replace(/[^a-zA-Z]/g, "").toUpperCase();
+  if (letters.length !== 4) return showToast("Введите ровно 4 английские буквы с экрана камеры");
+
+  const btn = document.getElementById("claimConfirmBtn");
+  btn.disabled = true;
+  try {
+    await apiFetch("/api/devices/claim-confirm", {
+      method: "POST",
+      body: JSON.stringify({ device_id: pendingClaimDeviceId, confirm_code: letters })
+    });
+    document.getElementById("claimCodeInput").value = "";
+    document.getElementById("claimNameInput").value = "";
+    resetClaimFlow(true);
+    haptic("medium");
+    showToast("Устройство успешно привязано!");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+    if (err.data?.reset || err.status === 409 || err.status === 410 || err.status === 404) {
+      resetClaimFlow(true);
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function cancelClaimDevice() {
+  const devId = pendingClaimDeviceId;
+  resetClaimFlow(false);
+  haptic("light");
+  if (devId) {
+    apiFetch("/api/devices/claim-cancel", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId })
+    }).catch(() => {});
+  }
+  showToast("Подтверждение отменено");
 }
 
 async function saveDeviceConfig(devId) {

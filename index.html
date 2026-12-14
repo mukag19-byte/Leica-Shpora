@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Spora CAM — Управление</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
   <div class="bg-glow" aria-hidden="true"></div>
@@ -57,14 +57,34 @@
           </div>
           <div>
             <h2>Привязать новое устройство</h2>
-            <p class="muted" style="margin:2px 0 0">Введите 6-значный код с экрана камеры</p>
+            <p class="muted" style="margin:2px 0 0">Введите 6-символьный код (буквы и цифры) с экрана камеры</p>
           </div>
         </div>
-        <div class="row" style="margin-top:12px">
-          <input id="claimCodeInput" type="text" inputmode="numeric" maxlength="6" placeholder="Код (6 цифр)" />
-          <input id="claimNameInput" type="text" maxlength="32" placeholder="Название" />
+        <div id="claimStep1">
+          <div class="row" style="margin-top:12px">
+            <input id="claimCodeInput" class="code-input" type="text" maxlength="7" placeholder="Код (напр. A7K9PX)" autocapitalize="characters" autocomplete="off" spellcheck="false" />
+            <input id="claimNameInput" type="text" maxlength="32" placeholder="Название" />
+          </div>
+          <button id="claimBtn" class="btn primary full" onclick="claimDevice()">Продолжить →</button>
         </div>
-        <button id="claimBtn" class="btn primary full" onclick="claimDevice()">Привязать камеру</button>
+
+        <div id="claimConfirmBox" class="claim-confirm-box hidden">
+          <div class="subpanel-head" style="margin-bottom:6px">
+            <div class="subpanel-title">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span>Подтверждение на камере</span>
+            </div>
+            <span class="pill pill-blue">Шаг 2 / 2</span>
+          </div>
+          <p class="muted" style="margin-bottom:8px">
+            На экране камеры в течение 3 секунд появится ваш ник <strong id="claimConfirmTg" style="color:var(--text)"></strong> и <strong>4 английские буквы</strong>. Введите их ниже (регистр не важен):
+          </p>
+          <input id="claimConfirmInput" class="code-input code-input-letters" type="text" maxlength="7" placeholder="4 буквы (напр. KMPR)" autocapitalize="characters" autocomplete="off" spellcheck="false" />
+          <div class="row" style="margin-top:9px;margin-bottom:0">
+            <button id="claimConfirmBtn" class="btn primary full" onclick="confirmClaimDevice()">Подтвердить</button>
+            <button id="claimCancelBtn" class="btn secondary" onclick="cancelClaimDevice()">Отмена</button>
+          </div>
+        </div>
       </section>
 
       <div id="devicesList" class="stack"></div>
@@ -112,6 +132,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

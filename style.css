@@ -967,3 +967,26 @@ input[type="range"] {
   font-size: 11.5px;
   border-radius: 8px;
 }
+
+/* 2FA Device Activation */
+.code-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+
+.code-input-letters {
+  text-align: center;
+  font-size: 18px;
+  letter-spacing: 6px;
+  padding: 11px 12px;
+}
+
+.claim-confirm-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 13px;
+  background: linear-gradient(180deg, rgba(6, 182, 212, 0.11), rgba(37, 99, 235, 0.06));
+  border: 1px solid rgba(6, 182, 212, 0.38);
+}
