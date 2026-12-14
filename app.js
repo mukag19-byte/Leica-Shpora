@@ -197,6 +197,11 @@ async function apiFetch(path, options = {}) {
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      // Fail over from Yandex proxy to direct Supabase if proxy returns transient 502/503/504
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && i + 1 < bases.length) {
+        lastNetErr = new Error(data.error || `Прокси вернул ${res.status}`);
+        continue;
+      }
       const err = new Error(data.error || `Ошибка сервера (${res.status})`);
       err.status = res.status;
       err.data = data;
