@@ -990,3 +990,57 @@ input[type="range"] {
   background: linear-gradient(180deg, rgba(6, 182, 212, 0.11), rgba(37, 99, 235, 0.06));
   border: 1px solid rgba(6, 182, 212, 0.38);
 }
+
+/* 4-Slot Prompt Switcher in Mini App */
+.prompt-slots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-bottom: 9px;
+}
+
+.prompt-slot-btn {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--hint);
+  border-radius: 9px;
+  padding: 7px 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.prompt-slot-btn.active {
+  background: rgba(6, 182, 212, 0.16);
+  border-color: rgba(6, 182, 212, 0.72);
+  color: #f8fafc;
+  box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.25);
+}
+
+.prompt-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.prompt-name-row input {
+  flex: 1;
+  font-weight: 600;
+}
+
+.prompt-slot-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #38bdf8;
+  background: rgba(6, 182, 212, 0.14);
+  border: 1px solid rgba(6, 182, 212, 0.32);
+  padding: 5px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+}

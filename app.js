@@ -92,11 +92,86 @@ const ORDER_STATUS_UI = {
   refunded: { label: "Возврат", cls: "pill-off" }
 };
 
+const LOCAL_CAMERA_ENABLED = false; // Отключено до лучших времён
+
 const PROMPT_PRESETS = {
   study: "Отвечай максимально кратко, по делу, без лишних вступлений, на русском языке. Для математических и физических формул используй чистый LaTeX ($...$ в строке и $$...$$ для основных формул). Не используй эмодзи и таблицы. Если на фото задача или вопрос — дай сразу решение и ответ.",
   translate: "Переведи весь текст с изображения на естественный русский язык. Выводи только перевод без комментариев, эмодзи и Markdown.",
-  brief: "Опиши одним-двумя короткими предложениями на русском языке, что изображено на фото или ответь на главный вопрос на снимке. Без разметки и спецсимволов."
+  brief: "Опиши одним-двумя короткими предложениями на русском языке, что изображено на фото или ответь на главный вопрос на снимке. Без разметки и спецсимволов.",
+  step: "Подробно и понятно объясни решение задачи или тему с фото по шагам на русском языке. Для формул используй LaTeX ($...$ и $$...$$), без эмодзи."
 };
+
+const DEFAULT_DEVICE_PROMPTS = [
+  { name: "Учёба", prompt: PROMPT_PRESETS.study },
+  { name: "Перевод", prompt: PROMPT_PRESETS.translate },
+  { name: "Кратко", prompt: PROMPT_PRESETS.brief },
+  { name: "Шаг", prompt: PROMPT_PRESETS.step }
+];
+
+const devicePromptDrafts = {};
+const deviceActivePromptSlot = {};
+
+function getDevicePrompts(dev) {
+  const cfg = dev?.config_json || {};
+  const raw = Array.isArray(cfg.prompt_presets) ? cfg.prompt_presets : null;
+  return DEFAULT_DEVICE_PROMPTS.map((def, idx) => {
+    const src = raw && raw[idx] && typeof raw[idx] === "object" ? raw[idx] : null;
+    const rawName = String(src?.name ?? def.name).trim();
+    const name = Array.from(rawName).slice(0, 7).join("").trim() || def.name;
+    const fallbackPrompt = idx === 0 && cfg.system_prompt ? String(cfg.system_prompt) : def.prompt;
+    const prompt = String(src?.prompt ?? fallbackPrompt).trim() || fallbackPrompt;
+    return { name, prompt };
+  });
+}
+
+function selectPromptSlot(devId, slotIdx) {
+  const drafts = devicePromptDrafts[devId];
+  if (!drafts || slotIdx < 0 || slotIdx >= 4) return;
+  haptic("light");
+
+  // Save current inputs into draft before switching slot
+  const prevIdx = deviceActivePromptSlot[devId] ?? 0;
+  const nameInput = document.getElementById(`cfg-pname-${devId}`);
+  const promptInput = document.getElementById(`cfg-prompt-${devId}`);
+  if (drafts[prevIdx]) {
+    if (nameInput) drafts[prevIdx].name = Array.from(nameInput.value.trim()).slice(0, 7).join("");
+    if (promptInput) drafts[prevIdx].prompt = promptInput.value;
+  }
+
+  deviceActivePromptSlot[devId] = slotIdx;
+  if (nameInput) nameInput.value = drafts[slotIdx].name;
+  if (promptInput) promptInput.value = drafts[slotIdx].prompt;
+  const badge = document.getElementById(`cfg-pslot-badge-${devId}`);
+  if (badge) badge.textContent = `Слот ${slotIdx + 1} из 4`;
+
+  for (let i = 0; i < 4; i++) {
+    const btn = document.getElementById(`pslot-btn-${devId}-${i}`);
+    if (btn) {
+      btn.classList.toggle("active", i === slotIdx);
+      btn.textContent = drafts[i].name || DEFAULT_DEVICE_PROMPTS[i].name;
+    }
+  }
+}
+
+function onPromptNameInput(devId) {
+  const drafts = devicePromptDrafts[devId];
+  const idx = deviceActivePromptSlot[devId] ?? 0;
+  const nameInput = document.getElementById(`cfg-pname-${devId}`);
+  if (!drafts || !drafts[idx] || !nameInput) return;
+  const clean = Array.from(nameInput.value).slice(0, 7).join("");
+  if (clean !== nameInput.value) nameInput.value = clean;
+  drafts[idx].name = clean;
+  const btn = document.getElementById(`pslot-btn-${devId}-${idx}`);
+  if (btn) btn.textContent = clean.trim() || DEFAULT_DEVICE_PROMPTS[idx].name;
+}
+
+function onPromptTextInput(devId) {
+  const drafts = devicePromptDrafts[devId];
+  const idx = deviceActivePromptSlot[devId] ?? 0;
+  const promptInput = document.getElementById(`cfg-prompt-${devId}`);
+  if (!drafts || !drafts[idx] || !promptInput) return;
+  drafts[idx].prompt = promptInput.value;
+}
 
 const POWER_PRESETS = {
   eco: {
@@ -357,6 +432,10 @@ function renderDevices() {
       : `<span class="pill pill-ok">v${escapeHtml(dev.current_fw_version || "1.0")}</span>`;
 
     const online = isRecentlyOnline(dev.last_seen_at);
+    const prompts = getDevicePrompts(dev);
+    devicePromptDrafts[dev.id] = prompts.map(p => ({ ...p }));
+    const activeSlot = Math.min(3, Math.max(0, deviceActivePromptSlot[dev.id] ?? 0));
+    deviceActivePromptSlot[dev.id] = activeSlot;
 
     return `
       <section class="card" id="dev-${dev.id}">
@@ -373,25 +452,36 @@ function renderDevices() {
           ${otaStatus}
         </div>
 
-        <!-- НЕЙРОСЕТЬ -->
+        <!-- НЕЙРОСЕТЬ И 4 ПРОМПТА -->
         <div class="subpanel">
           <div class="subpanel-head">
             <div class="subpanel-title">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              <span>Нейросеть и промпт</span>
+              <span>Нейросеть и промпты</span>
             </div>
+            <span class="pill pill-blue">4 слота</span>
           </div>
-          <div style="margin-bottom:9px">
+          <div style="margin-bottom:10px">
             <label>Модель ИИ</label>
             <select id="cfg-model-${dev.id}">${modelOptions}</select>
           </div>
-          <label>Инструкция для ИИ</label>
-          <div class="presets">
-            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'study')">Учёба / Задачи</button>
-            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'translate')">Переводчик</button>
-            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'brief')">Кратко</button>
+          <label>Быстрые промпты (переключение нижней кнопкой на фото)</label>
+          <div class="prompt-slots">
+            ${prompts.map((p, idx) => `
+              <button type="button" id="pslot-btn-${dev.id}-${idx}" class="prompt-slot-btn ${idx === activeSlot ? "active" : ""}" onclick="selectPromptSlot('${dev.id}', ${idx})">${escapeHtml(p.name)}</button>
+            `).join("")}
           </div>
-          <textarea id="cfg-prompt-${dev.id}">${escapeHtml(cfg.system_prompt || "")}</textarea>
+          <div class="prompt-name-row">
+            <span id="cfg-pslot-badge-${dev.id}" class="prompt-slot-badge">Слот ${activeSlot + 1} из 4</span>
+            <input id="cfg-pname-${dev.id}" type="text" maxlength="7" placeholder="Имя (до 7 букв)" value="${escapeHtml(prompts[activeSlot].name)}" oninput="onPromptNameInput('${dev.id}')" />
+          </div>
+          <div class="presets">
+            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'study')">Учёба</button>
+            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'translate')">Перевод</button>
+            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'brief')">Кратко</button>
+            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'step')">Пошагово</button>
+          </div>
+          <textarea id="cfg-prompt-${dev.id}" oninput="onPromptTextInput('${dev.id}')">${escapeHtml(prompts[activeSlot].prompt)}</textarea>
         </div>
 
         <!-- ЭНЕРГОСБЕРЕЖЕНИЕ И ДАЛЬНОСТЬ -->
@@ -594,8 +684,8 @@ function renderDevices() {
           `;
         })()}
 
-        <!-- ГАЛЕРЕЯ С ПРОСТОЙ КАМЕРЫ (ДО 5 ФОТО) -->
-        ${(() => {
+        <!-- ГАЛЕРЕЯ С ПРОСТОЙ КАМЕРЫ (ОТКЛЮЧЕНА ДО ЛУЧШИХ ВРЕМЁН) -->
+        ${LOCAL_CAMERA_ENABLED ? (() => {
           const photos = Array.isArray(dev.gallery_meta) ? dev.gallery_meta : [];
           const grid = photos.length
             ? `<div class="gallery-grid">${photos.map(ph => `
@@ -631,7 +721,7 @@ function renderDevices() {
               </div>
             </div>
           `;
-        })()}
+        })() : ""}
 
         <!-- OTA -->
         ${state.firmwares.length ? `
@@ -661,9 +751,16 @@ function renderDevices() {
 function applyPreset(devId, key) {
   haptic("light");
   const el = document.getElementById(`cfg-prompt-${devId}`);
+  const nameEl = document.getElementById(`cfg-pname-${devId}`);
+  const presetNames = { study: "Учёба", translate: "Перевод", brief: "Кратко", step: "Шаг" };
   if (el && PROMPT_PRESETS[key]) {
     el.value = PROMPT_PRESETS[key];
-    showToast("Шаблон промпта подставлен");
+    onPromptTextInput(devId);
+    if (nameEl && presetNames[key]) {
+      nameEl.value = presetNames[key];
+      onPromptNameInput(devId);
+    }
+    showToast(`Шаблон «${presetNames[key] || key}» подставлен в слот ${(deviceActivePromptSlot[devId] ?? 0) + 1}`);
   }
 }
 
@@ -769,6 +866,17 @@ async function cancelClaimDevice() {
 
 async function saveDeviceConfig(devId) {
   haptic("medium");
+  // Flush currently active prompt slot inputs into draft array
+  onPromptNameInput(devId);
+  onPromptTextInput(devId);
+  const rawDrafts = devicePromptDrafts[devId] || DEFAULT_DEVICE_PROMPTS;
+  const promptPresets = DEFAULT_DEVICE_PROMPTS.map((def, idx) => {
+    const src = rawDrafts[idx] || def;
+    const name = Array.from(String(src.name || "").trim()).slice(0, 7).join("").trim() || def.name;
+    const prompt = String(src.prompt || "").trim() || def.prompt;
+    return { name, prompt };
+  });
+
   try {
     await apiFetch("/api/devices/config", {
       method: "POST",
@@ -777,7 +885,8 @@ async function saveDeviceConfig(devId) {
         name: document.getElementById(`cfg-name-${devId}`).value,
         config: {
           model_id: document.getElementById(`cfg-model-${devId}`).value,
-          system_prompt: document.getElementById(`cfg-prompt-${devId}`).value,
+          system_prompt: promptPresets[0].prompt,
+          prompt_presets: promptPresets,
           camera_sensor: document.getElementById(`cfg-sensor-${devId}`).value,
           photo_quality: document.getElementById(`cfg-quality-${devId}`).value,
           brightness: Number(document.getElementById(`cfg-bright-${devId}`).value),
