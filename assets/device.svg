@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" fill="none">
+  <defs>
+    <linearGradient id="bodyGrad" x1="28" y1="22" x2="292" y2="158" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#273142"/>
+      <stop offset="55%" stop-color="#171e2a"/>
+      <stop offset="100%" stop-color="#0f151f"/>
+    </linearGradient>
+    <linearGradient id="screenGrad" x1="56" y1="42" x2="218" y2="138" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1a73e8"/>
+      <stop offset="52%" stop-color="#4285f4"/>
+      <stop offset="100%" stop-color="#7c3aed"/>
+    </linearGradient>
+    <linearGradient id="lensRing" x1="234" y1="54" x2="278" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="50%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+    <radialGradient id="lensGlass" cx="50%" cy="42%" r="55%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </radialGradient>
+    <filter id="softShadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#1a73e8" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <!-- Main handheld body -->
+  <g filter="url(#softShadow)">
+    <rect x="26" y="24" width="268" height="132" rx="22" fill="url(#bodyGrad)" stroke="#475569" stroke-opacity="0.45" stroke-width="1.5"/>
+    <!-- Subtle top highlight -->
+    <rect x="36" y="26" width="248" height="2" rx="1" fill="#ffffff" fill-opacity="0.14"/>
+  </g>
+
+  <!-- Top tactile buttons -->
+  <rect x="76" y="18" width="26" height="6" rx="3" fill="#64748b"/>
+  <rect x="112" y="17" width="32" height="7" rx="3.5" fill="#38bdf8"/>
+  <rect x="154" y="18" width="26" height="6" rx="3" fill="#64748b"/>
+
+  <!-- 1.47" IPS Display bezel -->
+  <rect x="44" y="40" width="174" height="100" rx="12" fill="#090d14" stroke="#334155" stroke-width="1.5"/>
+  <!-- Active IPS display -->
+  <rect x="52" y="48" width="158" height="84" rx="7" fill="url(#screenGrad)"/>
+  <rect x="52" y="48" width="158" height="84" rx="7" fill="#0f172a" fill-opacity="0.24"/>
+
+  <!-- Minimal viewfinder corners & brand inside display -->
+  <path d="M64 64V58H72M198 64V58H190M64 116V122H72M198 116V122H190" stroke="#e0f2fe" stroke-width="2" stroke-linecap="round"/>
+  <text x="131" y="88" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="800" letter-spacing="0.8">LEICATEC</text>
+  <text x="131" y="105" text-anchor="middle" fill="#dbeafe" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="9.5" font-weight="600" letter-spacing="1.6">AI CAM</text>
+
+  <!-- Camera lens module -->
+  <circle cx="256" cy="76" r="23" fill="#0b1120" stroke="url(#lensRing)" stroke-width="2.5"/>
+  <circle cx="256" cy="76" r="15" fill="url(#lensGlass)" stroke="#334155" stroke-width="1"/>
+  <circle cx="256" cy="76" r="6" fill="#020617"/>
+  <circle cx="251" cy="71" r="2.8" fill="#bae6fd" fill-opacity="0.85"/>
+
+  <!-- Red signature dot & status LED -->
+  <circle cx="256" cy="122" r="9" fill="#ef4444"/>
+  <text x="256" y="125" text-anchor="middle" fill="#ffffff" font-family="-apple-system, Segoe UI, sans-serif" font-size="6.5" font-weight="800">AI</text>
+  <circle cx="234" cy="122" r="3" fill="#34d399"/>
+</svg>

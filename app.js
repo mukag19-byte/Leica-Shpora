@@ -1,5 +1,8 @@
 const PRIMARY_API = "https://functions.yandexcloud.net/d4e0k0cqqamgvd77vc4s";
 const FALLBACK_API = "https://zehdjfsfybbjuyvzsuvs.supabase.co/functions/v1/spora-api";
+const DEVICE_IMAGE_PATH = "assets/device.png";
+const DEVICE_IMAGE_FALLBACK = "assets/device.svg";
+
 const tg = window.Telegram?.WebApp;
 
 if (tg) {
@@ -7,92 +10,57 @@ if (tg) {
   tg.expand();
 }
 
+// ============================================================================
+// Theme Switcher (Google Gradient Light Theme / Dark Theme)
+// ============================================================================
+function applyTheme(theme) {
+  const mode = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", mode);
+  try {
+    localStorage.setItem("leicatec_theme", mode);
+  } catch {}
+  const icon = document.getElementById("themeIcon");
+  if (icon) icon.textContent = mode === "light" ? "🌙" : "☀️";
+  try {
+    if (tg?.setHeaderColor) tg.setHeaderColor(mode === "light" ? "#f4f7fc" : "#0b0f14");
+    if (tg?.setBackgroundColor) tg.setBackgroundColor(mode === "light" ? "#f4f7fc" : "#0b0f14");
+  } catch {}
+}
+
+function initTheme() {
+  let saved = null;
+  try {
+    saved = localStorage.getItem("leicatec_theme");
+  } catch {}
+  if (saved === "light" || saved === "dark") {
+    applyTheme(saved);
+  } else {
+    // Default to crisp Google Gradient Light theme (presentation-ready!)
+    applyTheme("light");
+  }
+}
+
+function toggleTheme() {
+  haptic("light");
+  const cur = document.documentElement.getAttribute("data-theme") || "light";
+  applyTheme(cur === "light" ? "dark" : "light");
+}
+
+initTheme();
+
+// ============================================================================
+// State & Presets
+// ============================================================================
 let state = {
   user: null,
   devices: [],
   models: [],
-  firmwares: []
+  firmwares: [],
+  store_apps: []
 };
 
-const DEFAULT_SHOP_CATALOG = [
-  {
-    code: "preorder_deposit",
-    title: "Spora CAM — бронь предзаказа (1-й этап)",
-    short_title: "Предзаказ (бронь 1 500 ₽)",
-    order_type: "preorder_deposit",
-    amount_rub: 1500,
-    total_price_rub: 3700,
-    remainder_rub: 2200,
-    badge: "Хит · цена 3 700 ₽",
-    lead_time: "до 35 дней",
-    description:
-      "Предоплата 1 500 ₽ фиксирует место в партии и цену 3 700 ₽ (вместо 4 000 ₽ в наличии). Остаток 2 200 ₽ — после видео-проверки вашего собранного устройства.",
-    note: "Предоплата идёт на закупку комплектующих под заказ (ст. 32 ЗоЗПП)."
-  },
-  {
-    code: "preorder_full",
-    title: "Spora CAM — предзаказ (полная оплата)",
-    short_title: "Предзаказ (100% · 3 700 ₽)",
-    order_type: "preorder_full",
-    amount_rub: 3700,
-    total_price_rub: 3700,
-    remainder_rub: 0,
-    badge: "Выгодно · без доплат",
-    lead_time: "до 35 дней",
-    description:
-      "Полная оплата предзаказа сразу со скидкой 300 ₽. Приоритет в сборке и индивидуальная видео-проверка перед отправкой.",
-    note: "Доставка оплачивается при получении по тарифу выбранной службы."
-  },
-  {
-    code: "instock",
-    title: "Spora CAM — покупка из наличия",
-    short_title: "Из наличия (4 000 ₽)",
-    order_type: "instock",
-    amount_rub: 4000,
-    total_price_rub: 4000,
-    remainder_rub: 0,
-    badge: "Быстрая отправка",
-    lead_time: "1–3 рабочих дня",
-    description:
-      "Готовый собранный и проверенный портативный ИИ-сканер текста Spora CAM в 3D-печатном корпусе. Гарантия 14 дней.",
-    note: "Отправка в течение 1–3 рабочих дней после подтверждения оплаты."
-  },
-  {
-    code: "preorder_final",
-    title: "Spora CAM — доплата 2-го этапа предзаказа",
-    short_title: "Доплата 2-го этапа (2 200 ₽)",
-    order_type: "preorder_final",
-    amount_rub: 2200,
-    total_price_rub: 3700,
-    remainder_rub: 0,
-    badge: "После видео-проверки",
-    lead_time: "Отправка 1–3 дня",
-    description:
-      "Окончательный расчёт 2 200 ₽ для покупателей, ранее оплативших бронь 1 500 ₽. Укажите номер брони в комментарии.",
-    note: "После оплаты передаём посылку в доставку и высылаем трек-номер."
-  }
-];
-
-let shopState = {
-  products: DEFAULT_SHOP_CATALOG,
-  selectedCode: "preorder_deposit",
-  plategaEnabled: false,
-  orders: [],
-  ordersLoaded: false
-};
-
-const ORDER_STATUS_UI = {
-  awaiting_payment: { label: "Ожидает оплаты", cls: "pill-warn" },
-  awaiting_manager: { label: "Заявка принята", cls: "pill-blue" },
-  paid: { label: "Оплачен", cls: "pill-ok" },
-  assembled: { label: "Собран и проверен", cls: "pill-ok" },
-  shipped: { label: "Отправлен", cls: "pill-ok" },
-  canceled: { label: "Отменён", cls: "pill-off" },
-  disputed: { label: "На проверке", cls: "pill-warn" },
-  refunded: { label: "Возврат", cls: "pill-off" }
-};
-
-const LOCAL_CAMERA_ENABLED = false; // Отключено до лучших времён
+let bindFolderOpen = false;
+const openAccordions = new Set(); // Keeps expanded sections open across loadState() refreshes
 
 const PROMPT_PRESETS = {
   study: "Отвечай максимально кратко, по делу, без лишних вступлений, на русском языке. Для математических и физических формул используй чистый LaTeX ($...$ в строке и $$...$$ для основных формул). Не используй эмодзи и таблицы. Если на фото задача или вопрос — дай сразу решение и ответ.",
@@ -110,68 +78,6 @@ const DEFAULT_DEVICE_PROMPTS = [
 
 const devicePromptDrafts = {};
 const deviceActivePromptSlot = {};
-
-function getDevicePrompts(dev) {
-  const cfg = dev?.config_json || {};
-  const raw = Array.isArray(cfg.prompt_presets) ? cfg.prompt_presets : null;
-  return DEFAULT_DEVICE_PROMPTS.map((def, idx) => {
-    const src = raw && raw[idx] && typeof raw[idx] === "object" ? raw[idx] : null;
-    const rawName = String(src?.name ?? def.name).trim();
-    const name = Array.from(rawName).slice(0, 7).join("").trim() || def.name;
-    const fallbackPrompt = idx === 0 && cfg.system_prompt ? String(cfg.system_prompt) : def.prompt;
-    const prompt = String(src?.prompt ?? fallbackPrompt).trim() || fallbackPrompt;
-    return { name, prompt };
-  });
-}
-
-function selectPromptSlot(devId, slotIdx) {
-  const drafts = devicePromptDrafts[devId];
-  if (!drafts || slotIdx < 0 || slotIdx >= 4) return;
-  haptic("light");
-
-  // Save current inputs into draft before switching slot
-  const prevIdx = deviceActivePromptSlot[devId] ?? 0;
-  const nameInput = document.getElementById(`cfg-pname-${devId}`);
-  const promptInput = document.getElementById(`cfg-prompt-${devId}`);
-  if (drafts[prevIdx]) {
-    if (nameInput) drafts[prevIdx].name = Array.from(nameInput.value.trim()).slice(0, 7).join("");
-    if (promptInput) drafts[prevIdx].prompt = promptInput.value;
-  }
-
-  deviceActivePromptSlot[devId] = slotIdx;
-  if (nameInput) nameInput.value = drafts[slotIdx].name;
-  if (promptInput) promptInput.value = drafts[slotIdx].prompt;
-  const badge = document.getElementById(`cfg-pslot-badge-${devId}`);
-  if (badge) badge.textContent = `Слот ${slotIdx + 1} из 4`;
-
-  for (let i = 0; i < 4; i++) {
-    const btn = document.getElementById(`pslot-btn-${devId}-${i}`);
-    if (btn) {
-      btn.classList.toggle("active", i === slotIdx);
-      btn.textContent = drafts[i].name || DEFAULT_DEVICE_PROMPTS[i].name;
-    }
-  }
-}
-
-function onPromptNameInput(devId) {
-  const drafts = devicePromptDrafts[devId];
-  const idx = deviceActivePromptSlot[devId] ?? 0;
-  const nameInput = document.getElementById(`cfg-pname-${devId}`);
-  if (!drafts || !drafts[idx] || !nameInput) return;
-  const clean = Array.from(nameInput.value).slice(0, 7).join("");
-  if (clean !== nameInput.value) nameInput.value = clean;
-  drafts[idx].name = clean;
-  const btn = document.getElementById(`pslot-btn-${devId}-${idx}`);
-  if (btn) btn.textContent = clean.trim() || DEFAULT_DEVICE_PROMPTS[idx].name;
-}
-
-function onPromptTextInput(devId) {
-  const drafts = devicePromptDrafts[devId];
-  const idx = deviceActivePromptSlot[devId] ?? 0;
-  const promptInput = document.getElementById(`cfg-prompt-${devId}`);
-  if (!drafts || !drafts[idx] || !promptInput) return;
-  drafts[idx].prompt = promptInput.value;
-}
 
 const POWER_PRESETS = {
   eco: {
@@ -222,6 +128,7 @@ function haptic(type = "light") {
 
 function switchTab(tab) {
   haptic("light");
+  if (tab === "devices") bindFolderOpen = false;
   const tabDevices = document.getElementById("tabDevices");
   const tabProfile = document.getElementById("tabProfile");
   const btnDevices = document.getElementById("tabBtnDevices");
@@ -230,8 +137,66 @@ function switchTab(tab) {
   if (tabProfile) tabProfile.classList.toggle("hidden", tab !== "profile");
   if (btnDevices) btnDevices.classList.toggle("active", tab === "devices");
   if (btnProfile) btnProfile.classList.toggle("active", tab === "profile");
+  if (tab === "devices") updateBindFolderVisibility();
 }
 
+function openBindFolder() {
+  haptic("light");
+  bindFolderOpen = true;
+  updateBindFolderVisibility();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function closeBindFolder() {
+  haptic("light");
+  bindFolderOpen = false;
+  resetClaimFlow(false);
+  updateBindFolderVisibility();
+}
+
+function updateBindFolderVisibility() {
+  const hasDevices = Array.isArray(state.devices) && state.devices.length > 0;
+  const claimView = document.getElementById("claimFolderView");
+  const backRow = document.getElementById("claimBackRow");
+  const listEl = document.getElementById("devicesList");
+  const openBtn = document.getElementById("openBindFolderBtn");
+
+  if (!hasDevices) {
+    // 0 devices -> show claim card directly on main screen
+    claimView?.classList.remove("hidden");
+    backRow?.classList.add("hidden");
+    listEl?.classList.remove("hidden");
+    openBtn?.classList.add("hidden");
+    return;
+  }
+
+  if (bindFolderOpen) {
+    // Separate folder mode for adding an extra camera
+    claimView?.classList.remove("hidden");
+    backRow?.classList.remove("hidden");
+    listEl?.classList.add("hidden");
+    openBtn?.classList.add("hidden");
+  } else {
+    // Normal view with >=1 device: hide binding clutter behind compact folder button
+    claimView?.classList.add("hidden");
+    backRow?.classList.add("hidden");
+    listEl?.classList.remove("hidden");
+    openBtn?.classList.remove("hidden");
+  }
+}
+
+function toggleAccordion(accKey) {
+  haptic("light");
+  const el = document.getElementById(`acc-${accKey}`);
+  if (!el) return;
+  const isOpen = el.classList.toggle("open");
+  if (isOpen) openAccordions.add(accKey);
+  else openAccordions.delete(accKey);
+}
+
+// ============================================================================
+// Network API
+// ============================================================================
 function buildApiUrl(base, route) {
   const cleanBase = String(base || "").replace(/\/+$/, "");
   const cleanRoute = route.startsWith("/") ? route : `/${route}`;
@@ -253,12 +218,8 @@ async function apiFetch(path, options = {}) {
   };
 
   const bases = [];
-  if (PRIMARY_API && PRIMARY_API !== "YANDEX_URL_PLACEHOLDER") {
-    bases.push(PRIMARY_API);
-  }
-  if (FALLBACK_API && !bases.includes(FALLBACK_API)) {
-    bases.push(FALLBACK_API);
-  }
+  if (PRIMARY_API && PRIMARY_API !== "YANDEX_URL_PLACEHOLDER") bases.push(PRIMARY_API);
+  if (FALLBACK_API && !bases.includes(FALLBACK_API)) bases.push(FALLBACK_API);
 
   let lastNetErr = null;
   for (let i = 0; i < bases.length; i++) {
@@ -272,7 +233,6 @@ async function apiFetch(path, options = {}) {
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      // Fail over from Yandex proxy to direct Supabase if proxy returns transient 502/503/504
       if ((res.status === 502 || res.status === 503 || res.status === 504) && i + 1 < bases.length) {
         lastNetErr = new Error(data.error || `Прокси вернул ${res.status}`);
         continue;
@@ -307,13 +267,99 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;");
 }
 
+function formatStorageSize(kb) {
+  const n = Math.max(0, Number(kb) || 0);
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} МБ`;
+  return `${Math.round(n)} КБ`;
+}
+
+// ============================================================================
+// Prompt Slots & Power Helpers
+// ============================================================================
+function getDevicePrompts(dev) {
+  const cfg = dev?.config_json || {};
+  const raw = Array.isArray(cfg.prompt_presets) ? cfg.prompt_presets : null;
+  return DEFAULT_DEVICE_PROMPTS.map((def, idx) => {
+    const src = raw && raw[idx] && typeof raw[idx] === "object" ? raw[idx] : null;
+    const rawName = String(src?.name ?? def.name).trim();
+    const name = Array.from(rawName).slice(0, 7).join("").trim() || def.name;
+    const fallbackPrompt = idx === 0 && cfg.system_prompt ? String(cfg.system_prompt) : def.prompt;
+    const prompt = String(src?.prompt ?? fallbackPrompt).trim() || fallbackPrompt;
+    return { name, prompt };
+  });
+}
+
+function selectPromptSlot(devId, slotIdx) {
+  const drafts = devicePromptDrafts[devId];
+  if (!drafts || slotIdx < 0 || slotIdx >= 4) return;
+  haptic("light");
+
+  const prevIdx = deviceActivePromptSlot[devId] ?? 0;
+  const nameInput = document.getElementById(`cfg-pname-${devId}`);
+  const promptInput = document.getElementById(`cfg-prompt-${devId}`);
+  if (drafts[prevIdx]) {
+    if (nameInput) drafts[prevIdx].name = Array.from(nameInput.value.trim()).slice(0, 7).join("");
+    if (promptInput) drafts[prevIdx].prompt = promptInput.value;
+  }
+
+  deviceActivePromptSlot[devId] = slotIdx;
+  if (nameInput) nameInput.value = drafts[slotIdx].name;
+  if (promptInput) promptInput.value = drafts[slotIdx].prompt;
+  const badge = document.getElementById(`cfg-pslot-badge-${devId}`);
+  if (badge) badge.textContent = `Слот ${slotIdx + 1} из 4`;
+
+  for (let i = 0; i < 4; i++) {
+    const btn = document.getElementById(`pslot-btn-${devId}-${i}`);
+    if (btn) {
+      btn.classList.toggle("active", i === slotIdx);
+      btn.textContent = drafts[i].name || DEFAULT_DEVICE_PROMPTS[i].name;
+    }
+  }
+}
+
+function onPromptNameInput(devId) {
+  const drafts = devicePromptDrafts[devId];
+  const idx = deviceActivePromptSlot[devId] ?? 0;
+  const nameInput = document.getElementById(`cfg-pname-${devId}`);
+  if (!drafts || !drafts[idx] || !nameInput) return;
+  const clean = Array.from(nameInput.value).slice(0, 7).join("");
+  if (clean !== nameInput.value) nameInput.value = clean;
+  drafts[idx].name = clean;
+  const btn = document.getElementById(`pslot-btn-${devId}-${idx}`);
+  if (btn) btn.textContent = clean.trim() || DEFAULT_DEVICE_PROMPTS[idx].name;
+}
+
+function onPromptTextInput(devId) {
+  const drafts = devicePromptDrafts[devId];
+  const idx = deviceActivePromptSlot[devId] ?? 0;
+  const promptInput = document.getElementById(`cfg-prompt-${devId}`);
+  if (!drafts || !drafts[idx] || !promptInput) return;
+  drafts[idx].prompt = promptInput.value;
+}
+
+function applyPreset(devId, key) {
+  haptic("light");
+  const el = document.getElementById(`cfg-prompt-${devId}`);
+  const nameEl = document.getElementById(`cfg-pname-${devId}`);
+  const presetNames = { study: "Учёба", translate: "Перевод", brief: "Кратко", step: "Шаг" };
+  if (el && PROMPT_PRESETS[key]) {
+    el.value = PROMPT_PRESETS[key];
+    onPromptTextInput(devId);
+    if (nameEl && presetNames[key]) {
+      nameEl.value = presetNames[key];
+      onPromptNameInput(devId);
+    }
+    showToast(`Шаблон «${presetNames[key] || key}» подставлен в слот ${(deviceActivePromptSlot[devId] ?? 0) + 1}`);
+  }
+}
+
 function detectPowerMode(cfg) {
   const tx = (cfg.wifi_tx_power || "MID").toUpperCase();
   const ms = cfg.wifi_modem_sleep !== false;
   const cs = cfg.camera_suspend !== false;
-  if (tx === "HIGH" && !ms) return { key: "range", badge: "Дальность 10м+", cls: "pill-warn" };
+  if (tx === "HIGH" && !ms) return { key: "range", badge: "10м+ Wi-Fi", cls: "pill-warn" };
   if (tx === "LOW" && ms && cs && Number(cfg.viewfinder_fps ?? 10) <= 8) {
-    return { key: "eco", badge: "Макс. батарея", cls: "pill-ok" };
+    return { key: "eco", badge: "Эко", cls: "pill-ok" };
   }
   return { key: "balanced", badge: "Баланс", cls: "pill-blue" };
 }
@@ -346,15 +392,8 @@ function applyPowerPreset(devId, presetKey) {
   const p = POWER_PRESETS[presetKey];
   if (!p) return;
   haptic("medium");
-
-  const setVal = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.value = String(val);
-  };
-  const setChk = (id, val) => {
-    const el = document.getElementById(id);
-    if (el) el.checked = Boolean(val);
-  };
+  const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = String(val); };
+  const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = Boolean(val); };
 
   setVal(`cfg-tx-${devId}`, p.wifi_tx_power);
   setChk(`cfg-msleep-${devId}`, p.wifi_modem_sleep);
@@ -368,10 +407,14 @@ function applyPowerPreset(devId, presetKey) {
   showToast(`Режим «${p.label}» выбран — нажмите Сохранить`);
 }
 
+// ============================================================================
+// State Load & Rendering
+// ============================================================================
 async function loadState() {
   if (!tg?.initData) {
     document.getElementById("authWarning").classList.remove("hidden");
     document.getElementById("userBadge").textContent = "Нет сессии TG";
+    updateBindFolderVisibility();
     return;
   }
 
@@ -394,14 +437,38 @@ function renderAll() {
   document.getElementById("deleteKeyBtn").classList.toggle("hidden", !u.has_api_key);
 
   renderDevices();
+  updateBindFolderVisibility();
+}
+
+const CHEVRON_SVG = `<svg class="acc-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+
+function renderAccordion(key, iconHtml, icoCls, title, pillHtml, bodyHtml) {
+  const isOpen = openAccordions.has(key);
+  return `
+    <div id="acc-${escapeHtml(key)}" class="acc ${isOpen ? "open" : ""}">
+      <button type="button" class="acc-head" onclick="toggleAccordion('${escapeHtml(key)}')">
+        <div class="acc-head-left">
+          <div class="section-ico ${icoCls}">${iconHtml}</div>
+          <span class="acc-title">${escapeHtml(title)}</span>
+        </div>
+        <div class="acc-head-right">
+          ${pillHtml}
+          ${CHEVRON_SVG}
+        </div>
+      </button>
+      <div class="acc-body">${bodyHtml}</div>
+    </div>
+  `;
 }
 
 function renderDevices() {
   const container = document.getElementById("devicesList");
   if (!state.devices.length) {
-    container.innerHTML = `<div class="card"><p class="muted" style="margin:0;text-align:center">У вас пока нет привязанных устройств.</p></div>`;
+    container.innerHTML = `<div class="card"><p class="muted" style="margin:0;text-align:center">У вас пока нет привязанных камер Leicatec AI CAM.</p></div>`;
     return;
   }
+
+  const catalog = Array.isArray(state.store_apps) ? state.store_apps : [];
 
   container.innerHTML = state.devices.map(dev => {
     const cfg = dev.config_json || {};
@@ -419,9 +486,26 @@ function renderDevices() {
       camera_suspend: camSuspend
     });
 
+    const installedApps = Array.isArray(dev.installed_apps) ? dev.installed_apps : ["notes"];
+    const hasNotesInstalled = installedApps.includes("notes");
+
+    // Storage telemetry (% filled Flash memory on ESP32 LittleFS)
+    const totalKb = Math.max(64, Number(dev.storage_total_kb || 7936));
+    const reportedUsedKb = Number(dev.storage_used_kb || 0);
+    // Estimate baseline if device hasn't synced telemetry yet
+    const estAppsKb = catalog
+      .filter(a => installedApps.includes(a.id))
+      .reduce((sum, a) => sum + Number(a.size_kb || 16), 0);
+    const usedKb = reportedUsedKb > 0 ? reportedUsedKb : Math.min(totalKb, 64 + estAppsKb);
+    const pctRaw = (usedKb / totalKb) * 100;
+    const pctDisplay = pctRaw > 0 && pctRaw < 1 ? "< 1" : String(Math.min(100, Math.round(pctRaw)));
+    const pctBar = Math.min(100, Math.max(2, pctRaw));
+
     const modelOptions = state.models.map(m =>
       `<option value="${escapeHtml(m.model_id)}" ${cfg.model_id === m.model_id ? "selected" : ""}>${escapeHtml(m.display_name)}</option>`
     ).join("");
+    const activeModelObj = state.models.find(m => m.model_id === cfg.model_id);
+    const modelShortPill = (activeModelObj?.display_name || cfg.model_id || "ИИ").split(" ")[0].slice(0, 12);
 
     const fwOptions = state.firmwares.map(fw =>
       `<option value="${escapeHtml(fw.id)}" ${dev.target_fw_id === fw.id ? "selected" : ""}>${escapeHtml(fw.version)} — ${escapeHtml(fw.title)} (${fw.channel})</option>`
@@ -437,307 +521,323 @@ function renderDevices() {
     const activeSlot = Math.min(3, Math.max(0, deviceActivePromptSlot[dev.id] ?? 0));
     deviceActivePromptSlot[dev.id] = activeSlot;
 
+    // 1. AI & 4 Prompts Accordion
+    const aiBody = `
+      <div style="margin-bottom:10px">
+        <label>Модель ИИ</label>
+        <select id="cfg-model-${dev.id}">${modelOptions}</select>
+      </div>
+      <label>Быстрые промпты (переключение нижней кнопкой на фото)</label>
+      <div class="prompt-slots">
+        ${prompts.map((p, idx) => `
+          <button type="button" id="pslot-btn-${dev.id}-${idx}" class="prompt-slot-btn ${idx === activeSlot ? "active" : ""}" onclick="selectPromptSlot('${dev.id}', ${idx})">${escapeHtml(p.name)}</button>
+        `).join("")}
+      </div>
+      <div class="prompt-name-row">
+        <span id="cfg-pslot-badge-${dev.id}" class="prompt-slot-badge">Слот ${activeSlot + 1} из 4</span>
+        <input id="cfg-pname-${dev.id}" type="text" maxlength="7" placeholder="Имя (до 7 букв)" value="${escapeHtml(prompts[activeSlot].name)}" oninput="onPromptNameInput('${dev.id}')" />
+      </div>
+      <div class="presets">
+        <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'study')">Учёба</button>
+        <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'translate')">Перевод</button>
+        <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'brief')">Кратко</button>
+        <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'step')">Пошагово</button>
+      </div>
+      <textarea id="cfg-prompt-${dev.id}" oninput="onPromptTextInput('${dev.id}')">${escapeHtml(prompts[activeSlot].prompt)}</textarea>
+    `;
+
+    // 2. Cloud App Store Accordion
+    const storeBody = catalog.length ? `
+      <p class="muted" style="margin-bottom:9px">
+        Устанавливайте только нужные модули — лишнее не нагружает меню камеры. После выбора зажмите <strong>Низ (1.5с)</strong> на устройстве для скачивания.
+      </p>
+      <div class="store-list">
+        ${catalog.map(app => {
+          const isInst = installedApps.includes(app.id);
+          return `
+            <div class="store-item">
+              <div class="store-item-info">
+                <div class="store-item-head">
+                  <span class="store-item-name">${escapeHtml(app.name)}</span>
+                  <span class="pill ${isInst ? "pill-ok" : "pill-off"}" style="padding:1px 7px;font-size:10px">${escapeHtml(app.category || "Модуль")}</span>
+                </div>
+                <div class="store-item-desc">${escapeHtml(app.description || "")}</div>
+                <div class="store-item-meta">v${escapeHtml(app.version || "1.0")} · ~${Number(app.size_kb || 16)} КБ</div>
+              </div>
+              <button type="button" id="app-btn-${dev.id}-${escapeHtml(app.id)}" class="btn-store ${isInst ? "remove" : "install"}" onclick="toggleDeviceApp('${dev.id}', '${escapeHtml(app.id)}', '${isInst ? "uninstall" : "install"}')">
+                ${isInst ? "Удалить" : "Скачать"}
+              </button>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    ` : `<p class="muted" style="margin:0">Каталог приложений загружается...</p>`;
+
+    // 3. Notes Accordion (shown when 'notes' app is installed)
+    const notes = Array.isArray(dev.notes_meta) ? dev.notes_meta : [];
+    const notesRows = notes.length
+      ? `<div class="notes-list">${notes.map(n => `
+          <div class="note-row">
+            <div class="note-row-info">
+              <div class="note-row-title">${escapeHtml(n.title)}</div>
+              <div class="note-row-meta">
+                <span>${Number(n.chars || 0)} симв.</span>
+                <span class="pill ${n.status === "synced" ? "pill-ok" : "pill-warn"}" style="padding:1px 6px;font-size:10px">${n.status === "synced" ? "На камере" : "Ждёт синхр."}</span>
+              </div>
+            </div>
+            <button type="button" class="btn-mini-del" onclick="deleteDeviceNote('${dev.id}', '${escapeHtml(n.id)}')">Удалить</button>
+          </div>
+        `).join("")}</div>`
+      : `<p class="muted" style="margin:0 0 9px;font-size:12px">Заметок пока нет. Текст записывается в память камеры и удаляется с сервера.</p>`;
+
+    const notesAddForm = notes.length < 5 ? `
+      <input id="note-title-${dev.id}" type="text" maxlength="48" placeholder="Заголовок заметки" style="margin-bottom:7px" />
+      <textarea id="note-body-${dev.id}" maxlength="5000" rows="3" placeholder="Текст заметки до 5000 символов (поддерживается LaTeX $...$)..." oninput="updateNoteCounter('${dev.id}')"></textarea>
+      <div id="note-cnt-${dev.id}" class="char-counter">0 / 5000 симв.</div>
+      <button id="note-save-btn-${dev.id}" type="button" class="btn secondary full" onclick="saveDeviceNote('${dev.id}')">Записать заметку на камеру</button>
+    ` : `<p class="muted" style="margin:0;font-size:12px">Заполнено 5/5 заметок. Удалите лишнюю, чтобы добавить новую.</p>`;
+
+    // 4. Power & Connectivity Accordion
+    const powerBody = `
+      <div class="power-presets">
+        <button type="button" id="pwr-preset-${dev.id}-eco" class="chip chip-power ${pwr.key === "eco" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'eco')">
+          <span>Эко</span>
+          <small>макс. батарея</small>
+        </button>
+        <button type="button" id="pwr-preset-${dev.id}-balanced" class="chip chip-power ${pwr.key === "balanced" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'balanced')">
+          <span>Баланс</span>
+          <small>на каждый день</small>
+        </button>
+        <button type="button" id="pwr-preset-${dev.id}-range" class="chip chip-power ${pwr.key === "range" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'range')">
+          <span>10м+ Wi-Fi</span>
+          <small>дальний приём</small>
+        </button>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label>Мощность Wi-Fi</label>
+          <select id="cfg-tx-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
+            <option value="LOW" ${txPower === "LOW" ? "selected" : ""}>Эко — 15 dBm (до 4 м)</option>
+            <option value="MID" ${txPower === "MID" ? "selected" : ""}>Баланс — 17 dBm (до 8 м)</option>
+            <option value="HIGH" ${txPower === "HIGH" ? "selected" : ""}>Макс — 19.5 dBm (10м+)</option>
+          </select>
+        </div>
+        <div>
+          <label>Видоискатель (FPS)</label>
+          <select id="cfg-fps-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
+            <option value="6" ${vfFps === 6 ? "selected" : ""}>6 FPS (Эко)</option>
+            <option value="10" ${vfFps === 10 ? "selected" : ""}>10 FPS (Баланс)</option>
+            <option value="15" ${vfFps === 15 ? "selected" : ""}>15 FPS (Плавно)</option>
+            <option value="20" ${vfFps === 20 ? "selected" : ""}>20 FPS (Макс)</option>
+          </select>
+        </div>
+        <div>
+          <label>Автозатемнение</label>
+          <select id="cfg-dim-${dev.id}">
+            <option value="0" ${autoDim === 0 ? "selected" : ""}>Выкл (всегда ярко)</option>
+            <option value="15" ${autoDim === 15 ? "selected" : ""}>Через 15 сек</option>
+            <option value="20" ${autoDim === 20 ? "selected" : ""}>Через 20 сек</option>
+            <option value="30" ${autoDim === 30 ? "selected" : ""}>Через 30 сек</option>
+            <option value="60" ${autoDim === 60 ? "selected" : ""}>Через 60 сек</option>
+          </select>
+        </div>
+        <div>
+          <label>Автосон (Deep Sleep)</label>
+          <select id="cfg-sleep-${dev.id}">
+            <option value="0" ${sleepSec === 0 ? "selected" : ""}>Выкл</option>
+            <option value="60" ${sleepSec === 60 ? "selected" : ""}>1 минута</option>
+            <option value="120" ${sleepSec === 120 ? "selected" : ""}>2 минуты</option>
+            <option value="180" ${sleepSec === 180 ? "selected" : ""}>3 минуты</option>
+            <option value="300" ${sleepSec === 300 ? "selected" : ""}>5 минут</option>
+            <option value="600" ${sleepSec === 600 ? "selected" : ""}>10 минут</option>
+          </select>
+        </div>
+      </div>
+      <div class="toggle-list">
+        <label class="toggle-row" for="cfg-msleep-${dev.id}">
+          <div class="toggle-info">
+            <strong>Сон Wi-Fi модема</strong>
+            <span>Экономит ~80 мА; отключите на слабом сигнале 10м+</span>
+          </div>
+          <span class="switch">
+            <input id="cfg-msleep-${dev.id}" type="checkbox" ${modemSleep ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
+            <span class="slider"></span>
+          </span>
+        </label>
+        <label class="toggle-row" for="cfg-csusp-${dev.id}">
+          <div class="toggle-info">
+            <strong>Усыплять камеру в чате</strong>
+            <span>Гасит сенсор при чтении (~100 мА экономии)</span>
+          </div>
+          <span class="switch">
+            <input id="cfg-csusp-${dev.id}" type="checkbox" ${camSuspend ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
+            <span class="slider"></span>
+          </span>
+        </label>
+      </div>
+    `;
+
+    // 5. Camera & Display Accordion
+    const camBody = `
+      <div class="grid-2" style="margin-bottom:9px">
+        <div>
+          <label>Название</label>
+          <input id="cfg-name-${dev.id}" type="text" maxlength="32" value="${escapeHtml(dev.name)}" />
+        </div>
+        <div>
+          <label>Сенсор камеры</label>
+          <select id="cfg-sensor-${dev.id}">
+            <option value="AUTO" ${(cfg.camera_sensor || "AUTO") === "AUTO" ? "selected" : ""}>Авто (по чипу)</option>
+            <option value="OV3660" ${cfg.camera_sensor === "OV3660" ? "selected" : ""}>OV3660 (3 МП)</option>
+            <option value="OV2640" ${cfg.camera_sensor === "OV2640" ? "selected" : ""}>OV2640 (2 МП)</option>
+            <option value="OV5640" ${cfg.camera_sensor === "OV5640" ? "selected" : ""}>OV5640 (5 МП)</option>
+          </select>
+        </div>
+        <div>
+          <label>Качество фото</label>
+          <select id="cfg-quality-${dev.id}">
+            <option value="SXGA" ${cfg.photo_quality === "SXGA" ? "selected" : ""}>SXGA (1280×1024)</option>
+            <option value="XGA" ${cfg.photo_quality === "XGA" ? "selected" : ""}>XGA (1024×768)</option>
+            <option value="SVGA" ${cfg.photo_quality === "SVGA" ? "selected" : ""}>SVGA (800×600)</option>
+          </select>
+        </div>
+        <div>
+          <label>Поворот экрана</label>
+          <select id="cfg-srot-${dev.id}">
+            <option value="3" ${Number(cfg.screen_rotation ?? 3) === 3 ? "selected" : ""}>Перевёрнутый (180°)</option>
+            <option value="1" ${Number(cfg.screen_rotation) === 1 ? "selected" : ""}>Обычный (0°)</option>
+          </select>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-bottom:9px">
+        <div>
+          <label>Поворот камеры</label>
+          <select id="cfg-crot-${dev.id}">
+            <option value="90" ${Number(cfg.cam_rotation ?? 90) === 90 ? "selected" : ""}>90° по часовой</option>
+            <option value="270" ${Number(cfg.cam_rotation) === 270 ? "selected" : ""}>270° (90° против)</option>
+            <option value="0" ${Number(cfg.cam_rotation) === 0 ? "selected" : ""}>0° без поворота</option>
+            <option value="180" ${Number(cfg.cam_rotation) === 180 ? "selected" : ""}>180°</option>
+          </select>
+        </div>
+        <div>
+          <label>Размер текста</label>
+          <select id="cfg-tsize-${dev.id}">
+            <option value="SMALL" ${(cfg.text_size || "MEDIUM").toUpperCase() === "SMALL" ? "selected" : ""}>Мелкий (5×8)</option>
+            <option value="MEDIUM" ${(cfg.text_size || "MEDIUM").toUpperCase() === "MEDIUM" ? "selected" : ""}>Средний (стандарт)</option>
+            <option value="LARGE" ${(cfg.text_size || "MEDIUM").toUpperCase() === "LARGE" ? "selected" : ""}>Крупный (9×15)</option>
+          </select>
+        </div>
+      </div>
+      <div class="range-wrap">
+        <div class="range-top">
+          <label style="margin:0">Яркость экрана</label>
+          <span id="cfg-bright-val-${dev.id}" class="range-val">${bright}%</span>
+        </div>
+        <input id="cfg-bright-${dev.id}" type="range" min="10" max="100" step="10" value="${bright}" oninput="updateBrightnessLabel('${dev.id}', this.value)" />
+      </div>
+    `;
+
+    // 6. OTA Accordion
+    const otaHtml = state.firmwares.length
+      ? renderAccordion(
+          `${dev.id}-ota`,
+          `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`,
+          "ico-amber",
+          "Обновление прошивки (OTA)",
+          otaStatus,
+          `<div class="row" style="margin-bottom:0"><select id="fw-select-${dev.id}">${fwOptions}</select><button class="btn secondary" onclick="requestOta('${dev.id}')">Установить</button></div>`
+        )
+      : "";
+
     return `
       <section class="card" id="dev-${dev.id}">
-        <div class="card-header">
-          <div>
-            <h2>${escapeHtml(dev.name)}</h2>
-            <div class="device-meta">
-              <span class="status-dot ${online ? "online" : ""}"></span>
-              <span>${escapeHtml(dev.mac_address)}</span>
-              <span>·</span>
-              <span>${formatDate(dev.last_seen_at)}</span>
-            </div>
-          </div>
-          ${otaStatus}
-        </div>
-
-        <!-- НЕЙРОСЕТЬ И 4 ПРОМПТА -->
-        <div class="subpanel">
-          <div class="subpanel-head">
-            <div class="subpanel-title">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              <span>Нейросеть и промпты</span>
-            </div>
-            <span class="pill pill-blue">4 слота</span>
-          </div>
-          <div style="margin-bottom:10px">
-            <label>Модель ИИ</label>
-            <select id="cfg-model-${dev.id}">${modelOptions}</select>
-          </div>
-          <label>Быстрые промпты (переключение нижней кнопкой на фото)</label>
-          <div class="prompt-slots">
-            ${prompts.map((p, idx) => `
-              <button type="button" id="pslot-btn-${dev.id}-${idx}" class="prompt-slot-btn ${idx === activeSlot ? "active" : ""}" onclick="selectPromptSlot('${dev.id}', ${idx})">${escapeHtml(p.name)}</button>
-            `).join("")}
-          </div>
-          <div class="prompt-name-row">
-            <span id="cfg-pslot-badge-${dev.id}" class="prompt-slot-badge">Слот ${activeSlot + 1} из 4</span>
-            <input id="cfg-pname-${dev.id}" type="text" maxlength="7" placeholder="Имя (до 7 букв)" value="${escapeHtml(prompts[activeSlot].name)}" oninput="onPromptNameInput('${dev.id}')" />
-          </div>
-          <div class="presets">
-            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'study')">Учёба</button>
-            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'translate')">Перевод</button>
-            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'brief')">Кратко</button>
-            <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'step')">Пошагово</button>
-          </div>
-          <textarea id="cfg-prompt-${dev.id}" oninput="onPromptTextInput('${dev.id}')">${escapeHtml(prompts[activeSlot].prompt)}</textarea>
-        </div>
-
-        <!-- ЭНЕРГОСБЕРЕЖЕНИЕ И ДАЛЬНОСТЬ -->
-        <div class="subpanel subpanel-power">
-          <div class="subpanel-head">
-            <div class="subpanel-title">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="6" width="18" height="12" rx="2" ry="2"/><line x1="23" y1="13" x2="23" y2="11"/></svg>
-              <span>Энергосбережение и связь</span>
-            </div>
-            <span id="power-badge-${dev.id}" class="pill ${pwr.cls}">${pwr.badge}</span>
-          </div>
-
-          <div class="power-presets">
-            <button type="button" id="pwr-preset-${dev.id}-eco" class="chip chip-power ${pwr.key === "eco" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'eco')">
-              <span>Эко</span>
-              <small>макс. батарея</small>
-            </button>
-            <button type="button" id="pwr-preset-${dev.id}-balanced" class="chip chip-power ${pwr.key === "balanced" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'balanced')">
-              <span>Баланс</span>
-              <small>на каждый день</small>
-            </button>
-            <button type="button" id="pwr-preset-${dev.id}-range" class="chip chip-power ${pwr.key === "range" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'range')">
-              <span>10м+ Wi-Fi</span>
-              <small>дальний приём</small>
-            </button>
-          </div>
-
-          <div class="grid-2">
+        <!-- HERO: Картинка устройства + Статус + Заполненность памяти -->
+        <div class="device-hero">
+          <div class="device-hero-top">
             <div>
-              <label>Мощность Wi-Fi</label>
-              <select id="cfg-tx-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
-                <option value="LOW" ${txPower === "LOW" ? "selected" : ""}>Эко — 15 dBm (до 4 м)</option>
-                <option value="MID" ${txPower === "MID" ? "selected" : ""}>Баланс — 17 dBm (до 8 м)</option>
-                <option value="HIGH" ${txPower === "HIGH" ? "selected" : ""}>Макс — 19.5 dBm (10м+)</option>
-              </select>
-            </div>
-            <div>
-              <label>Видоискатель (FPS)</label>
-              <select id="cfg-fps-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
-                <option value="6" ${vfFps === 6 ? "selected" : ""}>6 FPS (Эко)</option>
-                <option value="10" ${vfFps === 10 ? "selected" : ""}>10 FPS (Баланс)</option>
-                <option value="15" ${vfFps === 15 ? "selected" : ""}>15 FPS (Плавно)</option>
-                <option value="20" ${vfFps === 20 ? "selected" : ""}>20 FPS (Макс)</option>
-              </select>
-            </div>
-            <div>
-              <label>Автозатемнение экрана</label>
-              <select id="cfg-dim-${dev.id}">
-                <option value="0" ${autoDim === 0 ? "selected" : ""}>Выкл (всегда ярко)</option>
-                <option value="15" ${autoDim === 15 ? "selected" : ""}>Через 15 сек</option>
-                <option value="20" ${autoDim === 20 ? "selected" : ""}>Через 20 сек</option>
-                <option value="30" ${autoDim === 30 ? "selected" : ""}>Через 30 сек</option>
-                <option value="60" ${autoDim === 60 ? "selected" : ""}>Через 60 сек</option>
-              </select>
-            </div>
-            <div>
-              <label>Автосон (Deep Sleep)</label>
-              <select id="cfg-sleep-${dev.id}">
-                <option value="0" ${sleepSec === 0 ? "selected" : ""}>Выкл</option>
-                <option value="60" ${sleepSec === 60 ? "selected" : ""}>1 минута</option>
-                <option value="120" ${sleepSec === 120 ? "selected" : ""}>2 минуты</option>
-                <option value="180" ${sleepSec === 180 ? "selected" : ""}>3 минуты</option>
-                <option value="300" ${sleepSec === 300 ? "selected" : ""}>5 минут</option>
-                <option value="600" ${sleepSec === 600 ? "selected" : ""}>10 минут</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="toggle-list">
-            <label class="toggle-row" for="cfg-msleep-${dev.id}">
-              <div class="toggle-info">
-                <strong>Сон Wi-Fi модема</strong>
-                <span>Экономит ~80 мА; отключите на слабом сигнале 10м+</span>
+              <h2>${escapeHtml(dev.name || "Leicatec AI CAM")}</h2>
+              <div class="device-meta">
+                <span class="status-dot ${online ? "online" : ""}"></span>
+                <span>${online ? "В сети" : formatDate(dev.last_seen_at)}</span>
+                <span>·</span>
+                <span>${escapeHtml(dev.mac_address)}</span>
               </div>
-              <span class="switch">
-                <input id="cfg-msleep-${dev.id}" type="checkbox" ${modemSleep ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
-                <span class="slider"></span>
+            </div>
+            ${otaStatus}
+          </div>
+
+          <div class="device-hero-visual">
+            <img class="device-hero-img" src="${DEVICE_IMAGE_PATH}" alt="Leicatec AI CAM"
+                 onerror="this.onerror=null;this.src='${DEVICE_IMAGE_FALLBACK}';" />
+          </div>
+
+          <div class="storage-box">
+            <div class="storage-head">
+              <span class="storage-label">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                <span>Память устройства</span>
               </span>
-            </label>
-
-            <label class="toggle-row" for="cfg-csusp-${dev.id}">
-              <div class="toggle-info">
-                <strong>Усыплять камеру в чате</strong>
-                <span>Гасит сенсор при чтении (~100 мА экономии)</span>
-              </div>
-              <span class="switch">
-                <input id="cfg-csusp-${dev.id}" type="checkbox" ${camSuspend ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
-                <span class="slider"></span>
-              </span>
-            </label>
+              <span class="storage-pct">${pctDisplay}%</span>
+            </div>
+            <div class="storage-track">
+              <div class="storage-fill" style="width:${pctBar}%"></div>
+            </div>
+            <div class="storage-sub">
+              <span>Занято: ${formatStorageSize(usedKb)}</span>
+              <span>Всего: ${formatStorageSize(totalKb)}</span>
+            </div>
           </div>
         </div>
 
-        <!-- КАМЕРА И ЭКРАН -->
-        <div class="subpanel">
-          <div class="subpanel-head">
-            <div class="subpanel-title">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-              <span>Камера и экран</span>
-            </div>
-          </div>
+        <!-- СВОРАЧИВАЕМЫЕ РАЗДЕЛЫ -->
+        <div class="acc-list">
+          ${renderAccordion(
+            `${dev.id}-ai`,
+            `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+            "ico-blue",
+            "Нейросеть и промпты",
+            `<span class="pill pill-blue">${escapeHtml(modelShortPill)} · 4</span>`,
+            aiBody
+          )}
 
-          <div class="grid-2" style="margin-bottom:9px">
-            <div>
-              <label>Название</label>
-              <input id="cfg-name-${dev.id}" type="text" maxlength="32" value="${escapeHtml(dev.name)}" />
-            </div>
-            <div>
-              <label>Сенсор камеры</label>
-              <select id="cfg-sensor-${dev.id}">
-                <option value="AUTO" ${(cfg.camera_sensor || "AUTO") === "AUTO" ? "selected" : ""}>Авто (по чипу)</option>
-                <option value="OV3660" ${cfg.camera_sensor === "OV3660" ? "selected" : ""}>OV3660 (3 МП)</option>
-                <option value="OV2640" ${cfg.camera_sensor === "OV2640" ? "selected" : ""}>OV2640 (2 МП)</option>
-                <option value="OV5640" ${cfg.camera_sensor === "OV5640" ? "selected" : ""}>OV5640 (5 МП)</option>
-              </select>
-            </div>
-            <div>
-              <label>Качество фото</label>
-              <select id="cfg-quality-${dev.id}">
-                <option value="SXGA" ${cfg.photo_quality === "SXGA" ? "selected" : ""}>SXGA (1280×1024)</option>
-                <option value="XGA" ${cfg.photo_quality === "XGA" ? "selected" : ""}>XGA (1024×768)</option>
-                <option value="SVGA" ${cfg.photo_quality === "SVGA" ? "selected" : ""}>SVGA (800×600)</option>
-              </select>
-            </div>
-            <div>
-              <label>Поворот экрана</label>
-              <select id="cfg-srot-${dev.id}">
-                <option value="3" ${Number(cfg.screen_rotation ?? 3) === 3 ? "selected" : ""}>Перевёрнутый (180°)</option>
-                <option value="1" ${Number(cfg.screen_rotation) === 1 ? "selected" : ""}>Обычный (0°)</option>
-              </select>
-            </div>
-          </div>
+          ${renderAccordion(
+            `${dev.id}-store`,
+            `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>`,
+            "ico-purple",
+            "Магазин приложений",
+            `<span class="pill pill-blue">${installedApps.length} устан.</span>`,
+            storeBody
+          )}
 
-          <div class="grid-2" style="margin-bottom:9px">
-            <div>
-              <label>Поворот камеры</label>
-              <select id="cfg-crot-${dev.id}">
-                <option value="90" ${Number(cfg.cam_rotation ?? 90) === 90 ? "selected" : ""}>90° по часовой</option>
-                <option value="270" ${Number(cfg.cam_rotation) === 270 ? "selected" : ""}>270° (90° против)</option>
-                <option value="0" ${Number(cfg.cam_rotation) === 0 ? "selected" : ""}>0° без поворота</option>
-                <option value="180" ${Number(cfg.cam_rotation) === 180 ? "selected" : ""}>180°</option>
-              </select>
-            </div>
-            <div>
-              <label>Размер текста</label>
-              <select id="cfg-tsize-${dev.id}">
-                <option value="SMALL" ${(cfg.text_size || "MEDIUM").toUpperCase() === "SMALL" ? "selected" : ""}>Мелкий (5×8 — макс. текста)</option>
-                <option value="MEDIUM" ${(cfg.text_size || "MEDIUM").toUpperCase() === "MEDIUM" ? "selected" : ""}>Средний (стандарт)</option>
-                <option value="LARGE" ${(cfg.text_size || "MEDIUM").toUpperCase() === "LARGE" ? "selected" : ""}>Крупный (9×15)</option>
-              </select>
-            </div>
-          </div>
+          ${hasNotesInstalled ? renderAccordion(
+            `${dev.id}-notes`,
+            `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`,
+            "ico-cyan",
+            "Заметки на камере",
+            `<span class="pill pill-blue">${notes.length} / 5</span>`,
+            notesRows + notesAddForm
+          ) : ""}
 
-          <div class="range-wrap">
-            <div class="range-top">
-              <label style="margin:0">Яркость</label>
-              <span id="cfg-bright-val-${dev.id}" class="range-val">${bright}%</span>
-            </div>
-            <input id="cfg-bright-${dev.id}" type="range" min="10" max="100" step="10" value="${bright}" oninput="updateBrightnessLabel('${dev.id}', this.value)" />
-          </div>
+          ${renderAccordion(
+            `${dev.id}-power`,
+            `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="6" width="18" height="12" rx="2" ry="2"/><line x1="23" y1="13" x2="23" y2="11"/></svg>`,
+            "ico-green",
+            "Энергосбережение и связь",
+            `<span id="power-badge-${dev.id}" class="pill ${pwr.cls}">${pwr.badge}</span>`,
+            powerBody
+          )}
+
+          ${renderAccordion(
+            `${dev.id}-cam`,
+            `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+            "ico-cyan",
+            "Камера и экран",
+            `<span class="pill pill-off">${escapeHtml(cfg.photo_quality || "SXGA")} · ${bright}%</span>`,
+            camBody
+          )}
+
+          ${otaHtml}
         </div>
-
-        <!-- ЛОКАЛЬНЫЕ ЗАМЕТКИ (ДО 5 ШТ., ХРАНЯТСЯ НА УСТРОЙСТВЕ) -->
-        ${(() => {
-          const notes = Array.isArray(dev.notes_meta) ? dev.notes_meta : [];
-          const notesRows = notes.length
-            ? `<div class="notes-list">${notes.map(n => `
-                <div class="note-row">
-                  <div class="note-row-info">
-                    <div class="note-row-title">${escapeHtml(n.title)}</div>
-                    <div class="note-row-meta">
-                      <span>${Number(n.chars || 0)} симв.</span>
-                      <span class="pill ${n.status === "synced" ? "pill-ok" : "pill-warn"}" style="padding:1px 6px;font-size:10px">${n.status === "synced" ? "На камере" : "Ждёт синхр."}</span>
-                    </div>
-                  </div>
-                  <button type="button" class="btn-mini-del" onclick="deleteDeviceNote('${dev.id}', '${escapeHtml(n.id)}')">Удалить</button>
-                </div>
-              `).join("")}</div>`
-            : `<p class="muted" style="margin:0 0 9px;font-size:12px">Заметок пока нет. Текст передаётся в память камеры и сразу удаляется с сервера (остаются только заголовки).</p>`;
-
-          const addForm = notes.length < 5 ? `
-            <input id="note-title-${dev.id}" type="text" maxlength="48" placeholder="Заголовок заметки" style="margin-bottom:7px" />
-            <textarea id="note-body-${dev.id}" maxlength="5000" rows="3" placeholder="Текст заметки до 5000 символов (поддерживается LaTeX $...$)..." oninput="updateNoteCounter('${dev.id}')"></textarea>
-            <div id="note-cnt-${dev.id}" class="char-counter">0 / 5000 симв.</div>
-            <button id="note-save-btn-${dev.id}" type="button" class="btn secondary full" onclick="saveDeviceNote('${dev.id}')">Записать заметку на камеру</button>
-          ` : `<p class="muted" style="margin:0;font-size:12px">Заполнено 5/5 заметок. Удалите лишнюю, чтобы добавить новую.</p>`;
-
-          return `
-            <div class="subpanel">
-              <div class="subpanel-head">
-                <div class="subpanel-title">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                  <span>Заметки на камере</span>
-                </div>
-                <span class="pill pill-blue">${notes.length} / 5</span>
-              </div>
-              ${notesRows}
-              ${addForm}
-            </div>
-          `;
-        })()}
-
-        <!-- ГАЛЕРЕЯ С ПРОСТОЙ КАМЕРЫ (ОТКЛЮЧЕНА ДО ЛУЧШИХ ВРЕМЁН) -->
-        ${LOCAL_CAMERA_ENABLED ? (() => {
-          const photos = Array.isArray(dev.gallery_meta) ? dev.gallery_meta : [];
-          const grid = photos.length
-            ? `<div class="gallery-grid">${photos.map(ph => `
-                <div class="gallery-card">
-                  ${ph.url ? `<img class="gallery-thumb" src="${escapeHtml(ph.url)}" alt="Фото" onclick="openExternalUrl('${escapeHtml(ph.url)}')" />` : `<div class="gallery-thumb"></div>`}
-                  <div class="gallery-card-foot">
-                    <div class="gallery-card-meta">
-                      <span>${Math.max(1, Math.round((ph.size || 0) / 1024))} КБ</span>
-                      <span>${ph.uploaded_at ? formatDate(ph.uploaded_at) : ""}</span>
-                    </div>
-                    <div class="gallery-card-actions">
-                      ${ph.url ? `<button type="button" class="btn primary full" onclick="openExternalUrl('${escapeHtml(ph.url)}')">Сохранить</button>` : ""}
-                      <button type="button" class="btn danger outline" onclick="deleteGalleryPhoto('${dev.id}', '${escapeHtml(ph.id)}')">✕</button>
-                    </div>
-                  </div>
-                </div>
-              `).join("")}</div>`
-            : `<p class="muted" style="margin:0 0 9px;font-size:12px">Перенесённых снимков пока нет. Сделайте фото в приложении «Фотокамера» на устройстве (Средняя+Низ 2с) и нажмите «Отправить на телефон» или запросите выгрузку ниже.</p>`;
-
-          return `
-            <div class="subpanel">
-              <div class="subpanel-head">
-                <div class="subpanel-title">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                  <span>Галерея камеры</span>
-                </div>
-                <span class="pill ${dev.gallery_pull_req ? "pill-warn" : "pill-off"}">${dev.gallery_pull_req ? "Ждёт выгрузку" : `${photos.length} / 5`}</span>
-              </div>
-              ${grid}
-              <div class="row" style="margin-bottom:0">
-                <button type="button" class="btn secondary full" onclick="requestGalleryPull('${dev.id}')">Запросить фото с камеры</button>
-                <button type="button" class="btn secondary" onclick="loadState()">↻</button>
-              </div>
-            </div>
-          `;
-        })() : ""}
-
-        <!-- OTA -->
-        ${state.firmwares.length ? `
-          <div class="subpanel">
-            <div class="subpanel-head">
-              <div class="subpanel-title">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-                <span>Обновление прошивки (OTA)</span>
-              </div>
-            </div>
-            <div class="row" style="margin-bottom:0">
-              <select id="fw-select-${dev.id}">${fwOptions}</select>
-              <button class="btn secondary" onclick="requestOta('${dev.id}')">Установить</button>
-            </div>
-          </div>
-        ` : ""}
 
         <div class="actions-bar">
           <button class="btn primary full" onclick="saveDeviceConfig('${dev.id}')">Сохранить настройки</button>
@@ -748,22 +848,9 @@ function renderDevices() {
   }).join("");
 }
 
-function applyPreset(devId, key) {
-  haptic("light");
-  const el = document.getElementById(`cfg-prompt-${devId}`);
-  const nameEl = document.getElementById(`cfg-pname-${devId}`);
-  const presetNames = { study: "Учёба", translate: "Перевод", brief: "Кратко", step: "Шаг" };
-  if (el && PROMPT_PRESETS[key]) {
-    el.value = PROMPT_PRESETS[key];
-    onPromptTextInput(devId);
-    if (nameEl && presetNames[key]) {
-      nameEl.value = presetNames[key];
-      onPromptNameInput(devId);
-    }
-    showToast(`Шаблон «${presetNames[key] || key}» подставлен в слот ${(deviceActivePromptSlot[devId] ?? 0) + 1}`);
-  }
-}
-
+// ============================================================================
+// Device Actions: 2FA Claim, App Store, Config, Notes, OTA, Unbind, API Key
+// ============================================================================
 let pendingClaimDeviceId = null;
 
 function resetClaimFlow(clearCode = false) {
@@ -781,7 +868,7 @@ function resetClaimFlow(clearCode = false) {
 async function claimDevice() {
   const raw = document.getElementById("claimCodeInput").value || "";
   const code = raw.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-  const name = document.getElementById("claimNameInput").value.trim() || "Spora CAM";
+  const name = document.getElementById("claimNameInput").value.trim() || "Leicatec AI CAM";
   if (code.length !== 6) return showToast("Введите ровно 6 символов кода (буквы и цифры)");
 
   const btn = document.getElementById("claimBtn");
@@ -809,8 +896,9 @@ async function claimDevice() {
     document.getElementById("claimCodeInput").value = "";
     document.getElementById("claimNameInput").value = "";
     resetClaimFlow(true);
+    bindFolderOpen = false;
     haptic("medium");
-    showToast("Устройство успешно привязано!");
+    showToast("Камера Leicatec AI CAM привязана!");
     await loadState();
   } catch (err) {
     showToast(err.message);
@@ -838,8 +926,9 @@ async function confirmClaimDevice() {
     document.getElementById("claimCodeInput").value = "";
     document.getElementById("claimNameInput").value = "";
     resetClaimFlow(true);
+    bindFolderOpen = false;
     haptic("medium");
-    showToast("Устройство успешно привязано!");
+    showToast("Камера Leicatec AI CAM успешно привязана!");
     await loadState();
   } catch (err) {
     showToast(err.message);
@@ -864,9 +953,33 @@ async function cancelClaimDevice() {
   showToast("Подтверждение отменено");
 }
 
+async function toggleDeviceApp(devId, appId, action) {
+  const btn = document.getElementById(`app-btn-${devId}-${appId}`);
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = action === "install" ? "..." : "...";
+  }
+  haptic("medium");
+  try {
+    await apiFetch("/api/devices/apps/toggle", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId, app_id: appId, action })
+    });
+    openAccordions.add(`${devId}-store`);
+    showToast(
+      action === "install"
+        ? "Приложение добавлено! Зажмите Низ (1.5с) на камере для скачивания."
+        : "Приложение удалено из очереди (освободится при синхронизации)."
+    );
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function saveDeviceConfig(devId) {
   haptic("medium");
-  // Flush currently active prompt slot inputs into draft array
   onPromptNameInput(devId);
   onPromptTextInput(devId);
   const rawDrafts = devicePromptDrafts[devId] || DEFAULT_DEVICE_PROMPTS;
@@ -912,9 +1025,7 @@ async function saveDeviceConfig(devId) {
 function updateNoteCounter(devId) {
   const ta = document.getElementById(`note-body-${devId}`);
   const el = document.getElementById(`note-cnt-${devId}`);
-  if (ta && el) {
-    el.textContent = `${ta.value.length} / 5000 симв.`;
-  }
+  if (ta && el) el.textContent = `${ta.value.length} / 5000 симв.`;
 }
 
 async function saveDeviceNote(devId) {
@@ -936,7 +1047,8 @@ async function saveDeviceNote(devId) {
     });
     if (titleEl) titleEl.value = "";
     if (bodyEl) bodyEl.value = "";
-    showToast("Заметка поставлена в очередь! Зажмите Низ (1.5с) на камере или «Обновить» в Заметках.");
+    openAccordions.add(`${devId}-notes`);
+    showToast("Заметка в очереди! Зажмите Низ (1.5с) на камере или «Обновить» в Заметках.");
     await loadState();
   } catch (err) {
     showToast(err.message);
@@ -952,35 +1064,8 @@ async function deleteDeviceNote(devId, noteId) {
       method: "POST",
       body: JSON.stringify({ device_id: devId, id: noteId })
     });
+    openAccordions.add(`${devId}-notes`);
     showToast("Заметка удалена (удалится с камеры при синхронизации)");
-    await loadState();
-  } catch (err) {
-    showToast(err.message);
-  }
-}
-
-async function requestGalleryPull(devId) {
-  haptic("medium");
-  try {
-    await apiFetch("/api/devices/gallery/pull", {
-      method: "POST",
-      body: JSON.stringify({ device_id: devId })
-    });
-    showToast("Запрос отправлен! На камере зажмите Низ (1.5с) для выгрузки фото.");
-    await loadState();
-  } catch (err) {
-    showToast(err.message);
-  }
-}
-
-async function deleteGalleryPhoto(devId, photoId) {
-  haptic("light");
-  try {
-    await apiFetch("/api/devices/gallery/delete", {
-      method: "POST",
-      body: JSON.stringify({ device_id: devId, photo_id: photoId })
-    });
-    showToast("Фото удалено с сервера");
     await loadState();
   } catch (err) {
     showToast(err.message);
@@ -1065,249 +1150,6 @@ async function deleteApiKey() {
   } catch (err) {
     showToast(err.message);
   }
-}
-
-// ============================================================================
-// МАГАЗИН, ПРЕДЗАКАЗ И ЗАКАЗЫ
-// ============================================================================
-function formatRubUi(val) {
-  return `${Math.round(Number(val) || 0).toLocaleString("ru-RU").replace(/,/g, " ")} ₽`;
-}
-
-function handlePaymentReturnQuery() {
-  const params = new URLSearchParams(window.location.search);
-  const payment = params.get("payment");
-  const orderNum = params.get("order") || "";
-  const banner = document.getElementById("paymentReturnBanner");
-  if (!banner || !payment) return;
-
-  if (payment === "success") {
-    banner.className = "alert alert-ok";
-    banner.innerHTML = `<div class="alert-body"><strong>Оплата принята${orderNum ? ` · #${escapeHtml(orderNum)}` : ""}</strong><span>Статус заказа обновится автоматически в течение минуты. Уведомление придёт в чат бота.</span></div>`;
-  } else if (payment === "failed") {
-    banner.className = "alert alert-error";
-    banner.innerHTML = `<div class="alert-body"><strong>Оплата не завершена${orderNum ? ` · #${escapeHtml(orderNum)}` : ""}</strong><span>Вы можете повторить оплату из списка «Мои заказы» ниже или написать @G0LFT.</span></div>`;
-  }
-}
-
-async function loadShopCatalog() {
-  try {
-    const data = await apiFetch("/api/shop/catalog");
-    if (Array.isArray(data.products) && data.products.length) {
-      shopState.products = data.products;
-    }
-    shopState.plategaEnabled = Boolean(data.platega_enabled);
-    const pill = document.getElementById("gatewayStatusPill");
-    if (pill) {
-      pill.textContent = shopState.plategaEnabled ? "Онлайн-оплата" : "Предзаказ";
-      pill.className = `pill ${shopState.plategaEnabled ? "pill-ok" : "pill-blue"}`;
-    }
-    renderCatalog();
-  } catch {
-    // Fallback catalog is already rendered
-  }
-}
-
-function selectProduct(code) {
-  haptic("light");
-  shopState.selectedCode = code;
-  renderCatalog();
-}
-
-function renderCatalog() {
-  const container = document.getElementById("catalogList");
-  if (!container) return;
-
-  container.innerHTML = shopState.products
-    .map(p => {
-      const selected = p.code === shopState.selectedCode;
-      return `
-        <button type="button" class="product-card ${selected ? "selected" : ""}" onclick="selectProduct('${escapeHtml(p.code)}')">
-          <div class="product-top">
-            <div class="product-title">${escapeHtml(p.title)}</div>
-            <div class="product-price">${formatRubUi(p.amount_rub)}</div>
-          </div>
-          <div class="product-badges">
-            <span class="pill ${selected ? "pill-blue" : "pill-off"}">${escapeHtml(p.badge)}</span>
-            <span class="pill pill-off">${escapeHtml(p.lead_time)}</span>
-          </div>
-          <div class="product-desc">${escapeHtml(p.description)}</div>
-        </button>
-      `;
-    })
-    .join("");
-
-  updateOrderSummary();
-}
-
-function updateOrderSummary() {
-  const product = shopState.products.find(p => p.code === shopState.selectedCode) || shopState.products[0];
-  if (!product) return;
-
-  const qty = Math.max(1, Math.min(5, Number(document.getElementById("ordQty")?.value || 1)));
-  const amount = product.amount_rub * qty;
-  const rem = (product.remainder_rub || 0) * qty;
-
-  const titleEl = document.getElementById("ordSummaryTitle");
-  const subEl = document.getElementById("ordSummarySub");
-  const priceEl = document.getElementById("ordSummaryAmount");
-  const btnEl = document.getElementById("submitOrderBtn");
-
-  if (titleEl) titleEl.textContent = `${product.short_title}${qty > 1 ? ` × ${qty}` : ""}`;
-  if (subEl) {
-    subEl.textContent =
-      rem > 0
-        ? `Доплата после видео-проверки: ${formatRubUi(rem)} · всего ${formatRubUi(product.total_price_rub * qty)}`
-        : product.note || `Срок: ${product.lead_time}`;
-  }
-  if (priceEl) priceEl.textContent = formatRubUi(amount);
-  if (btnEl) {
-    btnEl.textContent = shopState.plategaEnabled
-      ? `Перейти к оплате — ${formatRubUi(amount)}`
-      : `Оформить заказ — ${formatRubUi(amount)}`;
-  }
-}
-
-function openExternalUrl(url) {
-  if (!url) return;
-  if (tg?.openLink) {
-    tg.openLink(url);
-  } else {
-    window.open(url, "_blank", "noopener");
-  }
-}
-
-async function submitOrder(event) {
-  event.preventDefault();
-  if (!tg?.initData) {
-    showToast("Откройте магазин внутри Telegram-бота @LeicaSPbot");
-    openExternalUrl("https://t.me/LeicaSPbot?start=shop");
-    return;
-  }
-
-  const name = document.getElementById("ordName").value.trim();
-  const telegram = document.getElementById("ordTelegram").value.trim();
-  const email = document.getElementById("ordEmail").value.trim();
-  const quantity = Number(document.getElementById("ordQty").value || 1);
-  const delivery = document.getElementById("ordDelivery").value;
-  const paymentMethod = Number(document.getElementById("ordPayMethod").value || 2);
-  const address = document.getElementById("ordAddress").value.trim();
-  const wishes = document.getElementById("ordWishes").value.trim();
-  const consent = document.getElementById("ordConsent").checked;
-
-  if (name.length < 2) return showToast("Укажите ваше имя");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return showToast("Укажите корректный Email для чека");
-  if (!consent) return showToast("Примите Публичную оферту и Политику ПДн");
-
-  const btn = document.getElementById("submitOrderBtn");
-  btn.disabled = true;
-  btn.textContent = "Оформляем заказ...";
-
-  try {
-    const res = await apiFetch("/api/orders/create", {
-      method: "POST",
-      body: JSON.stringify({
-        product_code: shopState.selectedCode,
-        quantity,
-        customer_name: name,
-        customer_telegram: telegram,
-        customer_email: email,
-        delivery_method: delivery,
-        delivery_address: address,
-        wishes,
-        payment_method: paymentMethod,
-        consent_accepted: true
-      })
-    });
-
-    const order = res.order;
-    haptic("medium");
-    showToast(`Заказ #${order.order_number} создан!`);
-
-    const box = document.getElementById("orderResultCard");
-    if (box) {
-      box.classList.remove("hidden");
-      if (order.payment_url) {
-        box.innerHTML = `
-          <h3>Заказ #${escapeHtml(order.order_number)} создан</h3>
-          <p>Нажмите кнопку ниже для перехода на защищённую страницу оплаты (${formatRubUi(order.amount_rub)}).</p>
-          <button type="button" class="btn primary full" onclick="openExternalUrl('${escapeHtml(order.payment_url)}')">
-            💳 Оплатить ${formatRubUi(order.amount_rub)}
-          </button>
-        `;
-        openExternalUrl(order.payment_url);
-      } else {
-        box.innerHTML = `
-          <h3>Заявка #${escapeHtml(order.order_number)} принята!</h3>
-          <p>
-            Позиция: <strong>${escapeHtml(order.product_title)}</strong> (${formatRubUi(order.amount_rub)}).<br/>
-            Онлайн-шлюз находится на финальной активации банком — мы отправили детали заказа вам в чат бота.
-            Для завершения оплаты напишите менеджеру <strong>@G0LFT</strong>.
-          </p>
-          <button type="button" class="btn primary full" onclick="openExternalUrl('https://t.me/G0LFT')">
-            💬 Написать менеджеру @G0LFT
-          </button>
-        `;
-      }
-      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }
-
-    await loadOrders();
-  } catch (err) {
-    showToast(err.message);
-  } finally {
-    btn.disabled = false;
-    updateOrderSummary();
-  }
-}
-
-async function loadOrders() {
-  const container = document.getElementById("ordersList");
-  if (!container) return;
-  if (!tg?.initData) return;
-
-  try {
-    const res = await apiFetch("/api/orders");
-    shopState.orders = Array.isArray(res.orders) ? res.orders : [];
-    shopState.ordersLoaded = true;
-    renderOrders();
-  } catch (err) {
-    container.innerHTML = `<p class="muted" style="margin:0;text-align:center">${escapeHtml(err.message)}</p>`;
-  }
-}
-
-function renderOrders() {
-  const container = document.getElementById("ordersList");
-  if (!container) return;
-
-  if (!shopState.orders.length) {
-    container.innerHTML = `<p class="muted" style="margin:0;text-align:center">У вас пока нет оформленных заказов.</p>`;
-    return;
-  }
-
-  container.innerHTML = shopState.orders
-    .map(o => {
-      const ui = ORDER_STATUS_UI[o.status] || { label: o.status, cls: "pill-off" };
-      const payBtn =
-        o.payment_url && o.status === "awaiting_payment"
-          ? `<button type="button" class="btn primary full" style="margin-top:8px" onclick="openExternalUrl('${escapeHtml(o.payment_url)}')">💳 Оплатить ${formatRubUi(o.amount_rub)}</button>`
-          : "";
-      return `
-        <div class="order-item">
-          <div class="order-item-head">
-            <span class="order-item-num">#${escapeHtml(o.order_number)} · ${formatRubUi(o.amount_rub)}</span>
-            <span class="pill ${ui.cls}">${escapeHtml(ui.label)}</span>
-          </div>
-          <div class="order-item-meta">
-            <div>${escapeHtml(o.product_title)}${o.quantity > 1 ? ` ×${o.quantity}` : ""}</div>
-            <div>Доставка: ${escapeHtml(o.delivery_method)}${o.delivery_address ? ` (${escapeHtml(o.delivery_address)})` : ""}</div>
-            <div>Дата: ${formatDate(o.created_at)}</div>
-          </div>
-          ${payBtn}
-        </div>
-      `;
-    })
-    .join("");
 }
 
 loadState();

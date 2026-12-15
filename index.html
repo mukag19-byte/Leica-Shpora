@@ -1,14 +1,15 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Spora CAM — Управление</title>
+  <title>Leicatec AI CAM — Управление</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <div class="bg-glow" aria-hidden="true"></div>
+  <div class="bg-glow-2" aria-hidden="true"></div>
 
   <div id="app">
     <header class="topbar">
@@ -17,11 +18,16 @@
           <span class="dot"></span>
         </div>
         <div>
-          <h1>Spora CAM</h1>
-          <div class="brand-sub">Умная микрокамера</div>
+          <h1>Leicatec AI CAM</h1>
+          <div class="brand-sub">Умная AI-камера</div>
         </div>
       </div>
-      <div id="userBadge" class="badge">Загрузка...</div>
+      <div class="topbar-right">
+        <button id="themeToggleBtn" type="button" class="theme-btn" onclick="toggleTheme()" title="Переключить тему" aria-label="Переключить тему">
+          <span id="themeIcon">🌙</span>
+        </button>
+        <div id="userBadge" class="badge">Загрузка...</div>
+      </div>
     </header>
 
     <div id="authWarning" class="alert alert-error hidden">
@@ -50,7 +56,11 @@
 
     <!-- ВКЛАДКА 1: УСТРОЙСТВА -->
     <main id="tabDevices" class="tab-content">
-      <section class="card card-claim">
+      <!-- Отдельная «папка» привязки устройства (автоматически открыта, если устройств 0; сворачивается в папку, когда уже есть >= 1 устройство) -->
+      <section id="claimFolderView" class="card card-claim hidden">
+        <div id="claimBackRow" class="folder-back-row hidden">
+          <button type="button" class="btn-back-folder" onclick="closeBindFolder()">← Назад к устройствам</button>
+        </div>
         <div class="section-head">
           <div class="section-ico ico-cyan">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -87,7 +97,22 @@
         </div>
       </section>
 
+      <!-- Список привязанных устройств -->
       <div id="devicesList" class="stack"></div>
+
+      <!-- Кнопка-папка для добавления ещё одного устройства (показывается, когда >=1 устройство уже привязано) -->
+      <button id="openBindFolderBtn" type="button" class="folder-entry hidden" onclick="openBindFolder()">
+        <div class="folder-entry-left">
+          <div class="section-ico ico-blue">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+          </div>
+          <div>
+            <strong>Привязать ещё устройство</strong>
+            <span>Добавить камеру Leicatec AI CAM по коду</span>
+          </div>
+        </div>
+        <span class="folder-chevron">›</span>
+      </button>
     </main>
 
     <!-- ВКЛАДКА 2: ПРОФИЛЬ И КЛЮЧ -->
@@ -103,7 +128,7 @@
           <span id="keyStatusBadge" class="pill pill-off">Не задан</span>
         </div>
         <p class="muted" style="margin-top:8px">
-          Один ключ работает сразу для всех ваших устройств Spora. Получить бесплатно можно в
+          Один ключ работает сразу для всех ваших устройств Leicatec AI CAM. Получить бесплатно можно в
           <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> (нужен VPN).
         </p>
         <input id="apiKeyInput" type="password" placeholder="Вставьте ключ AIzaSy..." autocomplete="off" style="margin-bottom:10px" />
@@ -119,12 +144,12 @@
             <div class="section-ico ico-green">
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             </div>
-            <h2>Ретранслятор РФ</h2>
+            <h2>Облачный шлюз РФ</h2>
           </div>
           <span id="subStatusBadge" class="pill pill-ok">Yandex Cloud</span>
         </div>
         <p class="muted" style="margin-top:8px">
-          Ваша камера автоматически работает через российский шлюз Yandex Cloud с резервным переключением на прямой сервер Supabase.
+          Leicatec AI CAM автоматически работает через российский шлюз Yandex Cloud с резервным переключением на прямой сервер Supabase.
         </p>
         <button class="btn secondary full" disabled>Основной канал активен</button>
       </section>
@@ -132,6 +157,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
