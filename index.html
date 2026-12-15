@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Leicatec AI CAM — Управление</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <link rel="stylesheet" href="style.css?v=10" />
+  <link rel="stylesheet" href="style.css?v=11" />
 </head>
 <body>
   <div class="bg-glow" aria-hidden="true"></div>
@@ -113,6 +113,11 @@
         </div>
         <span class="folder-chevron">›</span>
       </button>
+
+      <!-- Правовой дисклеймер (компактный) -->
+      <div class="disclaimer-footer" role="note">
+        <strong>Дисклеймер:</strong> Leicatec AI CAM — образовательный и ассистивный инструмент для самообучения, перевода и конспектирования. Устройство не предназначено для списывания и нарушения правил экзаменов (ЕГЭ, ОГЭ, зачётов, олимпиад). Пользователь самостоятельно несёт ответственность за соблюдение законов и правил учебных заведений.
+      </div>
     </main>
 
     <!-- ВКЛАДКА 2: ПРОФИЛЬ И КЛЮЧ -->
@@ -153,10 +158,31 @@
         </p>
         <button class="btn secondary full" disabled>Основной канал активен</button>
       </section>
+
+      <section class="card disclaimer-card" style="margin-top:14px">
+        <div class="card-header">
+          <div class="section-head">
+            <div class="section-ico ico-amber">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </div>
+            <h2>Правовая информация и дисклеймер</h2>
+          </div>
+        </div>
+        <ul class="disclaimer-list">
+          <li><strong>Образовательное назначение:</strong> Leicatec AI CAM и данное приложение созданы исключительно для самоподготовки, быстрого перевода, разбора учебных материалов, работы с заметками и в качестве ассистивного устройства.</li>
+          <li><strong>Запрет неправомерного использования:</strong> Запрещается использовать устройство для списывания или обхода правил проведения экзаменов, зачётов, контрольных работ, ЕГЭ, ОГЭ, ВПР, олимпиад и иных официальных аттестаций.</li>
+          <li><strong>Ответственность пользователя:</strong> Пользователь самостоятельно и в полном объёме несёт ответственность за соблюдение законодательства РФ, локальных актов образовательных организаций и правил академической честности. Разработчик не несёт ответственности за любые последствия неправомерного применения устройства.</li>
+        </ul>
+        <div class="disclaimer-links">
+          <a href="privacy.html" target="_blank" rel="noopener">Политика конфиденциальности</a>
+          <span>·</span>
+          <a href="offer.html" target="_blank" rel="noopener">Пользовательское соглашение</a>
+        </div>
+      </section>
     </main>
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>

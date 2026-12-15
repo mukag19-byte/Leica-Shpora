@@ -1123,3 +1123,103 @@ input[type="range"] {
   text-align: right;
   margin: 3px 0 8px;
 }
+
+/* Battery Runtime Estimator (LiPo 3.7V 500 mAh) */
+.battery-est-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sec-bg);
+  border: 1px solid var(--border);
+  margin-bottom: 11px;
+}
+
+.battery-est-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.battery-est-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--hint);
+}
+
+.battery-est-val {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.battery-est-track {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.battery-est-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--grad-primary);
+  transition: width 0.25s ease;
+}
+
+.battery-est-fill.eco {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.battery-est-fill.range {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+
+/* Legal Disclaimer */
+.disclaimer-footer {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sec-bg);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--hint);
+}
+
+.disclaimer-footer strong {
+  color: var(--text);
+}
+
+.disclaimer-list {
+  margin: 10px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--hint);
+}
+
+.disclaimer-list strong {
+  color: var(--text);
+}
+
+.disclaimer-links {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--hint);
+}
+
+.disclaimer-links a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}

@@ -1,7 +1,6 @@
 const PRIMARY_API = "https://functions.yandexcloud.net/d4e0k0cqqamgvd77vc4s";
 const FALLBACK_API = "https://zehdjfsfybbjuyvzsuvs.supabase.co/functions/v1/spora-api";
-const DEVICE_IMAGE_PATH = "assets/device.png";
-const DEVICE_IMAGE_FALLBACK = "assets/device.svg";
+const DEVICE_IMAGE_PATH = "assets/device.png?v=11";
 
 const tg = window.Telegram?.WebApp;
 
@@ -200,10 +199,13 @@ function toggleAccordion(accKey) {
 function buildApiUrl(base, route) {
   const cleanBase = String(base || "").replace(/\/+$/, "");
   const cleanRoute = route.startsWith("/") ? route : `/${route}`;
+  const qIdx = cleanRoute.indexOf("?");
+  const pathPart = qIdx >= 0 ? cleanRoute.slice(0, qIdx) : cleanRoute;
+  const queryPart = qIdx >= 0 ? cleanRoute.slice(qIdx + 1) : "";
   if (cleanBase.includes("functions.yandexcloud.net")) {
-    return `${cleanBase}?p=${encodeURIComponent(cleanRoute)}`;
+    return `${cleanBase}?p=${encodeURIComponent(pathPart)}${queryPart ? `&${queryPart}` : ""}`;
   }
-  return `${cleanBase}${cleanRoute}`;
+  return `${cleanBase}${pathPart}${queryPart ? `?${queryPart}` : ""}`;
 }
 
 async function apiFetch(path, options = {}) {
@@ -353,6 +355,36 @@ function applyPreset(devId, key) {
   }
 }
 
+function estimateBatteryMinutes(cfg) {
+  // Usable energy of 3.7V 500 mAh LiPo down to ~3.4V cutoff (~470 mAh)
+  const USABLE_MAH = 470;
+  const tx = String(cfg.wifi_tx_power || "MID").toUpperCase();
+  const msleep = cfg.wifi_modem_sleep !== false;
+  const csusp = cfg.camera_suspend !== false;
+  const fps = Math.max(5, Math.min(25, Number(cfg.viewfinder_fps ?? 10)));
+  const dim = Math.max(0, Number(cfg.auto_dim_sec ?? 20));
+  const bright = Math.max(10, Math.min(100, Number(cfg.brightness ?? 80)));
+
+  const baseMa = 75;
+  const dimFactor = dim === 0 ? 1.0 : dim <= 15 ? 0.55 : dim <= 20 ? 0.62 : dim <= 30 ? 0.72 : 0.85;
+  const blMa = (bright / 100) * 45 * dimFactor;
+  const camMa = (csusp ? 42 : 95) + Math.max(0, fps - 6) * 2.2;
+  const wifiMa = (msleep ? 36 : 108) + (tx === "LOW" ? 0 : tx === "MID" ? 10 : 22);
+
+  const totalMa = baseMa + blMa + camMa + wifiMa;
+  return Math.max(30, Math.round((USABLE_MAH / totalMa) * 60));
+}
+
+function formatRuntimeShort(mins) {
+  const m = Math.max(1, Math.round(mins));
+  if (m >= 60) {
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    return r > 0 ? `~${m} мин (${h} ч ${r} м)` : `~${m} мин (${h} ч)`;
+  }
+  return `~${m} мин`;
+}
+
 function detectPowerMode(cfg) {
   const tx = (cfg.wifi_tx_power || "MID").toUpperCase();
   const ms = cfg.wifi_modem_sleep !== false;
@@ -367,6 +399,7 @@ function detectPowerMode(cfg) {
 function updateBrightnessLabel(devId, value) {
   const el = document.getElementById(`cfg-bright-val-${devId}`);
   if (el) el.textContent = `${value}%`;
+  updatePowerBadgeFromForm(devId);
 }
 
 function updatePowerBadgeFromForm(devId) {
@@ -374,14 +407,47 @@ function updatePowerBadgeFromForm(devId) {
     wifi_tx_power: document.getElementById(`cfg-tx-${devId}`)?.value || "MID",
     wifi_modem_sleep: Boolean(document.getElementById(`cfg-msleep-${devId}`)?.checked),
     viewfinder_fps: Number(document.getElementById(`cfg-fps-${devId}`)?.value || 10),
-    camera_suspend: Boolean(document.getElementById(`cfg-csusp-${devId}`)?.checked)
+    auto_dim_sec: Number(document.getElementById(`cfg-dim-${devId}`)?.value ?? 20),
+    camera_suspend: Boolean(document.getElementById(`cfg-csusp-${devId}`)?.checked),
+    brightness: Number(document.getElementById(`cfg-bright-${devId}`)?.value || 80)
   };
   const info = detectPowerMode(cfg);
+  const estMin = estimateBatteryMinutes(cfg);
   const badge = document.getElementById(`power-badge-${devId}`);
   if (badge) {
-    badge.textContent = info.badge;
+    badge.textContent = `${info.badge} · ~${estMin} мин`;
     badge.className = `pill ${info.cls}`;
   }
+  const estVal = document.getElementById(`power-est-val-${devId}`);
+  if (estVal) estVal.textContent = formatRuntimeShort(estMin);
+
+  const estBar = document.getElementById(`power-est-bar-${devId}`);
+  if (estBar) {
+    const barPct = Math.min(100, Math.max(18, Math.round((estMin / 180) * 100)));
+    estBar.style.width = `${barPct}%`;
+    estBar.className = `battery-est-fill ${info.key}`;
+  }
+
+  const msleepSave = Math.max(
+    5,
+    estimateBatteryMinutes({ ...cfg, wifi_modem_sleep: true }) -
+      estimateBatteryMinutes({ ...cfg, wifi_modem_sleep: false })
+  );
+  const msleepEl = document.getElementById(`cfg-msleep-save-${devId}`);
+  if (msleepEl) {
+    msleepEl.textContent = `Добавляет около +${msleepSave} мин работы; отключите на слабом сигнале 10м+`;
+  }
+
+  const csuspSave = Math.max(
+    5,
+    estimateBatteryMinutes({ ...cfg, camera_suspend: true }) -
+      estimateBatteryMinutes({ ...cfg, camera_suspend: false })
+  );
+  const csuspEl = document.getElementById(`cfg-csusp-save-${devId}`);
+  if (csuspEl) {
+    csuspEl.textContent = `Гасит сенсор при чтении — добавляет около +${csuspSave} мин работы`;
+  }
+
   ["eco", "balanced", "range"].forEach(k => {
     const btn = document.getElementById(`pwr-preset-${devId}-${k}`);
     if (btn) btn.classList.toggle("active", info.key === k);
@@ -419,7 +485,8 @@ async function loadState() {
   }
 
   try {
-    state = await apiFetch("/api/me");
+    const tzMin = -new Date().getTimezoneOffset();
+    state = await apiFetch(`/api/me?tz=${encodeURIComponent(tzMin)}`);
     renderAll();
   } catch (err) {
     showToast(err.message);
@@ -479,12 +546,30 @@ function renderDevices() {
     const camSuspend = cfg.camera_suspend !== false;
     const sleepSec = Number(cfg.sleep_timeout_sec ?? 180);
     const bright = Number(cfg.brightness ?? 100);
-    const pwr = detectPowerMode({
+    const powerCfg = {
       wifi_tx_power: txPower,
       wifi_modem_sleep: modemSleep,
       viewfinder_fps: vfFps,
-      camera_suspend: camSuspend
-    });
+      auto_dim_sec: autoDim,
+      camera_suspend: camSuspend,
+      brightness: bright
+    };
+    const pwr = detectPowerMode(powerCfg);
+    const estMinutes = estimateBatteryMinutes(powerCfg);
+    const estBarPct = Math.min(100, Math.max(18, Math.round((estMinutes / 180) * 100)));
+    const msleepSaveMin = Math.max(
+      5,
+      estimateBatteryMinutes({ ...powerCfg, wifi_modem_sleep: true }) -
+        estimateBatteryMinutes({ ...powerCfg, wifi_modem_sleep: false })
+    );
+    const csuspSaveMin = Math.max(
+      5,
+      estimateBatteryMinutes({ ...powerCfg, camera_suspend: true }) -
+        estimateBatteryMinutes({ ...powerCfg, camera_suspend: false })
+    );
+    const ecoPresetMin = estimateBatteryMinutes(POWER_PRESETS.eco);
+    const balPresetMin = estimateBatteryMinutes(POWER_PRESETS.balanced);
+    const rngPresetMin = estimateBatteryMinutes(POWER_PRESETS.range);
 
     const installedApps = Array.isArray(dev.installed_apps) ? dev.installed_apps : ["notes"];
     const hasNotesInstalled = installedApps.includes("notes");
@@ -597,48 +682,57 @@ function renderDevices() {
       <button id="note-save-btn-${dev.id}" type="button" class="btn secondary full" onclick="saveDeviceNote('${dev.id}')">Записать заметку на камеру</button>
     ` : `<p class="muted" style="margin:0;font-size:12px">Заполнено 5/5 заметок. Удалите лишнюю, чтобы добавить новую.</p>`;
 
-    // 4. Power & Connectivity Accordion
+    // 4. Power & Connectivity Accordion (battery estimates in minutes for LiPo 3.7V 500 mAh)
     const powerBody = `
+      <div class="battery-est-box">
+        <div class="battery-est-head">
+          <span class="battery-est-label">АКБ LiPo 3.7V 500 mAh · Прогноз работы</span>
+          <span id="power-est-val-${dev.id}" class="battery-est-val">${formatRuntimeShort(estMinutes)}</span>
+        </div>
+        <div class="battery-est-track">
+          <div id="power-est-bar-${dev.id}" class="battery-est-fill ${pwr.key}" style="width:${estBarPct}%"></div>
+        </div>
+      </div>
       <div class="power-presets">
         <button type="button" id="pwr-preset-${dev.id}-eco" class="chip chip-power ${pwr.key === "eco" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'eco')">
           <span>Эко</span>
-          <small>макс. батарея</small>
+          <small>~${ecoPresetMin} мин</small>
         </button>
         <button type="button" id="pwr-preset-${dev.id}-balanced" class="chip chip-power ${pwr.key === "balanced" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'balanced')">
           <span>Баланс</span>
-          <small>на каждый день</small>
+          <small>~${balPresetMin} мин</small>
         </button>
         <button type="button" id="pwr-preset-${dev.id}-range" class="chip chip-power ${pwr.key === "range" ? "active" : ""}" onclick="applyPowerPreset('${dev.id}', 'range')">
           <span>10м+ Wi-Fi</span>
-          <small>дальний приём</small>
+          <small>~${rngPresetMin} мин</small>
         </button>
       </div>
       <div class="grid-2">
         <div>
           <label>Мощность Wi-Fi</label>
           <select id="cfg-tx-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
-            <option value="LOW" ${txPower === "LOW" ? "selected" : ""}>Эко — 15 dBm (до 4 м)</option>
-            <option value="MID" ${txPower === "MID" ? "selected" : ""}>Баланс — 17 dBm (до 8 м)</option>
-            <option value="HIGH" ${txPower === "HIGH" ? "selected" : ""}>Макс — 19.5 dBm (10м+)</option>
+            <option value="LOW" ${txPower === "LOW" ? "selected" : ""}>Эко (до 4 м, +12 мин)</option>
+            <option value="MID" ${txPower === "MID" ? "selected" : ""}>Баланс (до 8 м, +6 мин)</option>
+            <option value="HIGH" ${txPower === "HIGH" ? "selected" : ""}>Макс — 10м+ дальность</option>
           </select>
         </div>
         <div>
           <label>Видоискатель (FPS)</label>
           <select id="cfg-fps-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
-            <option value="6" ${vfFps === 6 ? "selected" : ""}>6 FPS (Эко)</option>
-            <option value="10" ${vfFps === 10 ? "selected" : ""}>10 FPS (Баланс)</option>
-            <option value="15" ${vfFps === 15 ? "selected" : ""}>15 FPS (Плавно)</option>
+            <option value="6" ${vfFps === 6 ? "selected" : ""}>6 FPS (Эко, +18 мин)</option>
+            <option value="10" ${vfFps === 10 ? "selected" : ""}>10 FPS (Баланс, +12 мин)</option>
+            <option value="15" ${vfFps === 15 ? "selected" : ""}>15 FPS (Плавно, +5 мин)</option>
             <option value="20" ${vfFps === 20 ? "selected" : ""}>20 FPS (Макс)</option>
           </select>
         </div>
         <div>
           <label>Автозатемнение</label>
-          <select id="cfg-dim-${dev.id}">
+          <select id="cfg-dim-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
             <option value="0" ${autoDim === 0 ? "selected" : ""}>Выкл (всегда ярко)</option>
-            <option value="15" ${autoDim === 15 ? "selected" : ""}>Через 15 сек</option>
-            <option value="20" ${autoDim === 20 ? "selected" : ""}>Через 20 сек</option>
-            <option value="30" ${autoDim === 30 ? "selected" : ""}>Через 30 сек</option>
-            <option value="60" ${autoDim === 60 ? "selected" : ""}>Через 60 сек</option>
+            <option value="15" ${autoDim === 15 ? "selected" : ""}>Через 15 сек (+15 мин)</option>
+            <option value="20" ${autoDim === 20 ? "selected" : ""}>Через 20 сек (+12 мин)</option>
+            <option value="30" ${autoDim === 30 ? "selected" : ""}>Через 30 сек (+8 мин)</option>
+            <option value="60" ${autoDim === 60 ? "selected" : ""}>Через 60 сек (+4 мин)</option>
           </select>
         </div>
         <div>
@@ -657,7 +751,7 @@ function renderDevices() {
         <label class="toggle-row" for="cfg-msleep-${dev.id}">
           <div class="toggle-info">
             <strong>Сон Wi-Fi модема</strong>
-            <span>Экономит ~80 мА; отключите на слабом сигнале 10м+</span>
+            <span id="cfg-msleep-save-${dev.id}">Добавляет около +${msleepSaveMin} мин работы; отключите на слабом сигнале 10м+</span>
           </div>
           <span class="switch">
             <input id="cfg-msleep-${dev.id}" type="checkbox" ${modemSleep ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
@@ -667,7 +761,7 @@ function renderDevices() {
         <label class="toggle-row" for="cfg-csusp-${dev.id}">
           <div class="toggle-info">
             <strong>Усыплять камеру в чате</strong>
-            <span>Гасит сенсор при чтении (~100 мА экономии)</span>
+            <span id="cfg-csusp-save-${dev.id}">Гасит сенсор при чтении — добавляет около +${csuspSaveMin} мин работы</span>
           </div>
           <span class="switch">
             <input id="cfg-csusp-${dev.id}" type="checkbox" ${camSuspend ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
@@ -768,7 +862,7 @@ function renderDevices() {
 
           <div class="device-hero-visual">
             <img class="device-hero-img" src="${DEVICE_IMAGE_PATH}" alt="Leicatec AI CAM"
-                 onerror="this.onerror=null;this.src='${DEVICE_IMAGE_FALLBACK}';" />
+                 onerror="this.style.display='none';" />
           </div>
 
           <div class="storage-box">
@@ -823,7 +917,7 @@ function renderDevices() {
             `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="6" width="18" height="12" rx="2" ry="2"/><line x1="23" y1="13" x2="23" y2="11"/></svg>`,
             "ico-green",
             "Энергосбережение и связь",
-            `<span id="power-badge-${dev.id}" class="pill ${pwr.cls}">${pwr.badge}</span>`,
+            `<span id="power-badge-${dev.id}" class="pill ${pwr.cls}">${pwr.badge} · ~${estMinutes} мин</span>`,
             powerBody
           )}
 
@@ -1011,7 +1105,8 @@ async function saveDeviceConfig(devId) {
           wifi_modem_sleep: Boolean(document.getElementById(`cfg-msleep-${devId}`).checked),
           auto_dim_sec: Number(document.getElementById(`cfg-dim-${devId}`).value),
           viewfinder_fps: Number(document.getElementById(`cfg-fps-${devId}`).value),
-          camera_suspend: Boolean(document.getElementById(`cfg-csusp-${devId}`).checked)
+          camera_suspend: Boolean(document.getElementById(`cfg-csusp-${devId}`).checked),
+          tz_offset_min: -new Date().getTimezoneOffset()
         }
       })
     });
