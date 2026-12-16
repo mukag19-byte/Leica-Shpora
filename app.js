@@ -1,6 +1,6 @@
 const PRIMARY_API = "https://functions.yandexcloud.net/d4e0k0cqqamgvd77vc4s";
 const FALLBACK_API = "https://zehdjfsfybbjuyvzsuvs.supabase.co/functions/v1/spora-api";
-const DEVICE_IMAGE_PATH = "assets/device.png?v=11";
+const DEVICE_IMAGE_PATH = "assets/device.png?v=12";
 
 const tg = window.Telegram?.WebApp;
 
@@ -62,7 +62,7 @@ let bindFolderOpen = false;
 const openAccordions = new Set(); // Keeps expanded sections open across loadState() refreshes
 
 const PROMPT_PRESETS = {
-  study: "Отвечай максимально кратко, по делу, без лишних вступлений, на русском языке. Для математических и физических формул используй чистый LaTeX ($...$ в строке и $$...$$ для основных формул). Не используй эмодзи и таблицы. Если на фото задача или вопрос — дай сразу решение и ответ.",
+  study: "Отвечай максимально кратко, по делу, без лишних вступлений, на русском языке. Для математических и физических формул используй чистый LaTeX ($...$ в строке и $$...$$ для основных формул). Не используй эмодзи и таблицы. Если на фото задача или вопрос, дай сразу решение и ответ.",
   translate: "Переведи весь текст с изображения на естественный русский язык. Выводи только перевод без комментариев, эмодзи и Markdown.",
   brief: "Опиши одним-двумя короткими предложениями на русском языке, что изображено на фото или ответь на главный вопрос на снимке. Без разметки и спецсимволов.",
   step: "Подробно и понятно объясни решение задачи или тему с фото по шагам на русском языке. Для формул используй LaTeX ($...$ и $$...$$), без эмодзи."
@@ -77,6 +77,7 @@ const DEFAULT_DEVICE_PROMPTS = [
 
 const devicePromptDrafts = {};
 const deviceActivePromptSlot = {};
+const noteLatexPreviewEnabled = {};
 
 const POWER_PRESETS = {
   eco: {
@@ -445,7 +446,7 @@ function updatePowerBadgeFromForm(devId) {
   );
   const csuspEl = document.getElementById(`cfg-csusp-save-${devId}`);
   if (csuspEl) {
-    csuspEl.textContent = `Гасит сенсор при чтении — добавляет около +${csuspSave} мин работы`;
+    csuspEl.textContent = `Гасит сенсор при чтении, добавляет около +${csuspSave} мин работы`;
   }
 
   ["eco", "balanced", "range"].forEach(k => {
@@ -470,13 +471,250 @@ function applyPowerPreset(devId, presetKey) {
   setVal(`cfg-bright-${devId}`, p.brightness);
   updateBrightnessLabel(devId, p.brightness);
   updatePowerBadgeFromForm(devId);
-  showToast(`Режим «${p.label}» выбран — нажмите Сохранить`);
+  showToast(`Режим «${p.label}» выбран. Нажмите «Сохранить настройки».`);
+}
+
+// ============================================================================
+// Pure-JS Local LaTeX Renderer (100% offline, zero CDN dependency, XSS-safe)
+// ============================================================================
+const LATEX_SYMBOLS = {
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε",
+  zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ", iota: "ι", kappa: "κ",
+  lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", varpi: "ϖ",
+  rho: "ρ", varrho: "ϱ", sigma: "σ", tau: "τ", upsilon: "υ", phi: "ϕ",
+  varphi: "φ", chi: "χ", psi: "ψ", omega: "ω",
+  Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π",
+  Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+  times: "×", cdot: "·", div: "÷", pm: "±", mp: "∓", ast: "∗",
+  le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠",
+  approx: "≈", equiv: "≡", sim: "∼", propto: "∝",
+  to: "→", rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", Leftarrow: "⇐",
+  leftrightarrow: "↔", Leftrightarrow: "⇔", mapsto: "↦",
+  infty: "∞", partial: "∂", nabla: "∇", forall: "∀", exists: "∃",
+  in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", supset: "⊃", cup: "∪", cap: "∩", empty: "∅", varnothing: "∅",
+  angle: "∠", perp: "⊥", parallel: "∥", circ: "°", degree: "°", triangle: "△",
+  cdots: "⋯", ldots: "…", dots: "…", prime: "′",
+  sum: '<span class="ltx-bigop">∑</span>',
+  prod: '<span class="ltx-bigop">∏</span>',
+  int: '<span class="ltx-bigop">∫</span>',
+  iint: '<span class="ltx-bigop">∬</span>',
+  oint: '<span class="ltx-bigop">∮</span>',
+  lim: "lim", sin: "sin", cos: "cos", tan: "tan", cot: "cot", tg: "tg", ctg: "ctg",
+  arcsin: "arcsin", arccos: "arccos", arctan: "arctan", ln: "ln", log: "log", lg: "lg", exp: "exp"
+};
+
+function readBraceGroup(str, startIdx) {
+  let i = startIdx;
+  while (i < str.length && str[i] === " ") i++;
+  if (i >= str.length) return { content: "", next: i };
+  if (str[i] === "{") {
+    let depth = 0;
+    const from = i + 1;
+    for (; i < str.length; i++) {
+      if (str[i] === "\\" && i + 1 < str.length) { i++; continue; }
+      if (str[i] === "{") depth++;
+      else if (str[i] === "}") {
+        depth--;
+        if (depth === 0) return { content: str.slice(from, i), next: i + 1 };
+      }
+    }
+    return { content: str.slice(from), next: str.length };
+  }
+  if (str[i] === "\\") {
+    const m = str.slice(i).match(/^\\([a-zA-Z]+|.)/);
+    if (m) return { content: m[0], next: i + m[0].length };
+  }
+  return { content: str[i], next: i + 1 };
+}
+
+function renderLatexExpr(expr, depth = 0) {
+  if (depth > 8) return escapeHtml(expr);
+  let out = "";
+  let i = 0;
+  const s = String(expr || "");
+
+  while (i < s.length) {
+    const ch = s[i];
+    if (ch === "\\") {
+      const m = s.slice(i + 1).match(/^([a-zA-Z]+|[^a-zA-Z])/);
+      if (!m) { i++; continue; }
+      const cmd = m[1];
+      i += 1 + cmd.length;
+
+      if (cmd === "frac" || cmd === "dfrac" || cmd === "tfrac") {
+        const g1 = readBraceGroup(s, i);
+        const g2 = readBraceGroup(s, g1.next);
+        i = g2.next;
+        out += `<span class="ltx-frac"><span class="ltx-num">${renderLatexExpr(g1.content, depth + 1)}</span><span class="ltx-den">${renderLatexExpr(g2.content, depth + 1)}</span></span>`;
+      } else if (cmd === "sqrt") {
+        let degHtml = "";
+        while (i < s.length && s[i] === " ") i++;
+        if (s[i] === "[") {
+          const close = s.indexOf("]", i + 1);
+          if (close > i) {
+            degHtml = `<span class="ltx-sqrt-deg">${renderLatexExpr(s.slice(i + 1, close), depth + 1)}</span>`;
+            i = close + 1;
+          }
+        }
+        const g = readBraceGroup(s, i);
+        i = g.next;
+        out += `<span class="ltx-sqrt">${degHtml}√<span class="ltx-sqrt-body">${renderLatexExpr(g.content, depth + 1)}</span></span>`;
+      } else if (cmd === "text" || cmd === "mathrm" || cmd === "operatorname") {
+        const g = readBraceGroup(s, i);
+        i = g.next;
+        out += `<span style="font-family:inherit;font-style:normal">${escapeHtml(g.content)}</span>`;
+      } else if (cmd === "mathbf" || cmd === "textbf" || cmd === "boldsymbol") {
+        const g = readBraceGroup(s, i);
+        i = g.next;
+        out += `<strong>${renderLatexExpr(g.content, depth + 1)}</strong>`;
+      } else if (cmd === "overline" || cmd === "bar") {
+        const g = readBraceGroup(s, i);
+        i = g.next;
+        out += `<span class="ltx-over">${renderLatexExpr(g.content, depth + 1)}</span>`;
+      } else if (cmd === "vec") {
+        const g = readBraceGroup(s, i);
+        i = g.next;
+        out += `${renderLatexExpr(g.content, depth + 1)}&#x20D7;`;
+      } else if (cmd === "hat") {
+        const g = readBraceGroup(s, i);
+        i = g.next;
+        out += `${renderLatexExpr(g.content, depth + 1)}&#x0302;`;
+      } else if (cmd === "left" || cmd === "right" || cmd === "displaystyle" || cmd === "limits") {
+        continue;
+      } else if (cmd === "," || cmd === ";" || cmd === ":" || cmd === " " || cmd === "quad" || cmd === "qquad") {
+        out += cmd === "quad" || cmd === "qquad" ? "&ensp;" : " ";
+      } else if (cmd === "\\") {
+        out += "<br/>";
+      } else if (cmd === "{" || cmd === "}" || cmd === "%" || cmd === "$" || cmd === "_") {
+        out += escapeHtml(cmd);
+      } else if (LATEX_SYMBOLS[cmd]) {
+        out += LATEX_SYMBOLS[cmd];
+      } else {
+        out += escapeHtml(cmd);
+      }
+      continue;
+    }
+
+    if (ch === "^" || ch === "_") {
+      const tag = ch === "^" ? "sup" : "sub";
+      const g = readBraceGroup(s, i + 1);
+      i = g.next;
+      out += `<${tag}>${renderLatexExpr(g.content, depth + 1)}</${tag}>`;
+      continue;
+    }
+
+    if (ch === "{" || ch === "}") {
+      i++;
+      continue;
+    }
+
+    if (ch === "-") {
+      out += "−";
+      i++;
+      continue;
+    }
+
+    out += escapeHtml(ch);
+    i++;
+  }
+  return out;
+}
+
+function renderLocalLatexHtml(rawText) {
+  const src = String(rawText || "");
+  if (!src.trim()) {
+    return `<div class="latex-preview-empty">Введите текст или формулу (например: $x = \\frac{-b \\pm \\sqrt{D}}{2a}$), и она сразу отрисуется здесь.</div>`;
+  }
+
+  const tokenRe = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)/g;
+  let html = "";
+  let lastIdx = 0;
+  let m;
+
+  const formatPlain = (segment) => {
+    let safe = escapeHtml(segment);
+    safe = safe.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+    safe = safe.replace(/\n/g, "<br/>");
+    return safe;
+  };
+
+  while ((m = tokenRe.exec(src)) !== null) {
+    if (m.index > lastIdx) {
+      html += formatPlain(src.slice(lastIdx, m.index));
+    }
+    const disp = m[1] ?? m[2];
+    const inl = m[3] ?? m[4];
+    if (disp !== undefined) {
+      html += `<div class="ltx-block">${renderLatexExpr(disp.trim())}</div>`;
+    } else if (inl !== undefined) {
+      html += `<span class="ltx-inline">${renderLatexExpr(inl.trim())}</span>`;
+    }
+    lastIdx = tokenRe.lastIndex;
+  }
+
+  if (lastIdx < src.length) {
+    html += formatPlain(src.slice(lastIdx));
+  }
+  return html;
+}
+
+function renderButtonsGuideHtml() {
+  const groups = [
+    {
+      title: "В любом режиме",
+      rows: [
+        ["Средняя + Низ (2 сек)", "Открыть меню приложений"],
+        ["Верх (3 сек)", "Меню выключения (Deep Sleep)"],
+        ["Низ (1.5 сек)", "Синхронизация настроек, Wi-Fi, заметок и приложений"],
+        ["Средняя (1.5 сек)", "Точка доступа Wi-Fi (Leicatec-Setup, 192.168.4.1)"]
+      ]
+    },
+    {
+      title: "Камера и предпросмотр",
+      rows: [
+        ["Средняя (в камере)", "Сделать фото"],
+        ["Верх (в камере)", "Открыть чат с ответами ИИ"],
+        ["Средняя (на фото)", "Отправить фото в нейросеть"],
+        ["Низ (на фото)", "Переключить быстрый промпт (4 слота)"],
+        ["Верх (на фото)", "Переснять фото"]
+      ]
+    },
+    {
+      title: "Чат, заметки и приложения",
+      rows: [
+        ["Верх / Низ (клик или удержание)", "Прокрутка текста или выбор пункта"],
+        ["Средняя", "Назад к камере / открыть пункт / прыжок в играх"],
+        ["Низ (удержать в списке)", "Удалить заметку или прошлую сессию"],
+        ["Верх (в играх)", "Выход обратно в меню приложений"],
+        ["Низ (экран 2FA-привязки)", "Отклонить чужой запрос и сменить код"]
+      ]
+    }
+  ];
+
+  return groups.map(g => `
+    <div class="guide-group">
+      <div class="guide-group-title">${escapeHtml(g.title)}</div>
+      <div class="guide-rows">
+        ${g.rows.map(([key, desc]) => `
+          <div class="guide-row">
+            <span class="guide-key">${escapeHtml(key)}</span>
+            <span class="guide-desc">${escapeHtml(desc)}</span>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+  `).join("");
 }
 
 // ============================================================================
 // State Load & Rendering
 // ============================================================================
-async function loadState() {
+async function loadState(forceRefresh = false) {
+  const guideEl = document.getElementById("profileButtonsGuide");
+  if (guideEl && !guideEl.innerHTML) {
+    guideEl.innerHTML = renderButtonsGuideHtml();
+  }
+
   if (!tg?.initData) {
     document.getElementById("authWarning").classList.remove("hidden");
     document.getElementById("userBadge").textContent = "Нет сессии TG";
@@ -486,7 +724,8 @@ async function loadState() {
 
   try {
     const tzMin = -new Date().getTimezoneOffset();
-    state = await apiFetch(`/api/me?tz=${encodeURIComponent(tzMin)}`);
+    const qs = `tz=${encodeURIComponent(tzMin)}${forceRefresh ? "&refresh=1" : ""}`;
+    state = await apiFetch(`/api/me?${qs}`);
     renderAll();
   } catch (err) {
     showToast(err.message);
@@ -593,7 +832,7 @@ function renderDevices() {
     const modelShortPill = (activeModelObj?.display_name || cfg.model_id || "ИИ").split(" ")[0].slice(0, 12);
 
     const fwOptions = state.firmwares.map(fw =>
-      `<option value="${escapeHtml(fw.id)}" ${dev.target_fw_id === fw.id ? "selected" : ""}>${escapeHtml(fw.version)} — ${escapeHtml(fw.title)} (${fw.channel})</option>`
+      `<option value="${escapeHtml(fw.id)}" ${dev.target_fw_id === fw.id ? "selected" : ""}>${escapeHtml(fw.version)} (${escapeHtml(fw.channel)}): ${escapeHtml(fw.title)}</option>`
     ).join("");
 
     const otaStatus = dev.target_fw_id
@@ -631,11 +870,19 @@ function renderDevices() {
       <textarea id="cfg-prompt-${dev.id}" oninput="onPromptTextInput('${dev.id}')">${escapeHtml(prompts[activeSlot].prompt)}</textarea>
     `;
 
-    // 2. Cloud App Store Accordion
-    const storeBody = catalog.length ? `
-      <p class="muted" style="margin-bottom:9px">
-        Устанавливайте только нужные модули — лишнее не нагружает меню камеры. После выбора зажмите <strong>Низ (1.5с)</strong> на устройстве для скачивания.
-      </p>
+    // 2. Cloud App Store Accordion (with Refresh button)
+    const storeToolbar = `
+      <div class="store-toolbar">
+        <p class="muted">
+          После выбора зажмите <strong>Низ (1.5с)</strong> на камере, чтобы скачать модули.
+        </p>
+        <button id="store-ref-btn-${dev.id}" type="button" class="btn-refresh" onclick="refreshAppStore('${dev.id}')">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <span>Обновить</span>
+        </button>
+      </div>
+    `;
+    const storeBody = storeToolbar + (catalog.length ? `
       <div class="store-list">
         ${catalog.map(app => {
           const isInst = installedApps.includes(app.id);
@@ -656,10 +903,11 @@ function renderDevices() {
           `;
         }).join("")}
       </div>
-    ` : `<p class="muted" style="margin:0">Каталог приложений загружается...</p>`;
+    ` : `<p class="muted" style="margin:0">Каталог пока пуст. Нажмите «Обновить» выше.</p>`);
 
-    // 3. Notes Accordion (shown when 'notes' app is installed)
+    // 3. Notes Accordion (with Local LaTeX Live Preview toggle!)
     const notes = Array.isArray(dev.notes_meta) ? dev.notes_meta : [];
+    const latexPreviewOn = Boolean(noteLatexPreviewEnabled[dev.id]);
     const notesRows = notes.length
       ? `<div class="notes-list">${notes.map(n => `
           <div class="note-row">
@@ -667,7 +915,7 @@ function renderDevices() {
               <div class="note-row-title">${escapeHtml(n.title)}</div>
               <div class="note-row-meta">
                 <span>${Number(n.chars || 0)} симв.</span>
-                <span class="pill ${n.status === "synced" ? "pill-ok" : "pill-warn"}" style="padding:1px 6px;font-size:10px">${n.status === "synced" ? "На камере" : "Ждёт синхр."}</span>
+                <span class="pill ${n.status === "synced" ? "pill-ok" : "pill-warn"}" style="padding:1px 6px;font-size:10px">${n.status === "synced" ? "На камере" : "Ждет синхр."}</span>
               </div>
             </div>
             <button type="button" class="btn-mini-del" onclick="deleteDeviceNote('${dev.id}', '${escapeHtml(n.id)}')">Удалить</button>
@@ -677,10 +925,50 @@ function renderDevices() {
 
     const notesAddForm = notes.length < 5 ? `
       <input id="note-title-${dev.id}" type="text" maxlength="48" placeholder="Заголовок заметки" style="margin-bottom:7px" />
-      <textarea id="note-body-${dev.id}" maxlength="5000" rows="3" placeholder="Текст заметки до 5000 символов (поддерживается LaTeX $...$)..." oninput="updateNoteCounter('${dev.id}')"></textarea>
-      <div id="note-cnt-${dev.id}" class="char-counter">0 / 5000 симв.</div>
+      <textarea id="note-body-${dev.id}" maxlength="5000" rows="3" placeholder="Текст заметки до 5000 символов (формулы LaTeX через $...$ или $$...$$)..." oninput="updateNoteCounter('${dev.id}')"></textarea>
+      <div class="latex-bar">
+        <label class="latex-switch-label" for="note-ltx-chk-${dev.id}">
+          <span class="switch switch-sm">
+            <input id="note-ltx-chk-${dev.id}" type="checkbox" ${latexPreviewOn ? "checked" : ""} onchange="toggleNoteLatexPreview('${dev.id}')" />
+            <span class="slider"></span>
+          </span>
+          <span>Отрисовка LaTeX</span>
+        </label>
+        <div id="note-cnt-${dev.id}" class="char-counter" style="margin:0">0 / 5000 симв.</div>
+      </div>
+      <div id="note-ltx-win-${dev.id}" class="latex-preview-win ${latexPreviewOn ? "" : "hidden"}">
+        ${renderLocalLatexHtml("")}
+      </div>
       <button id="note-save-btn-${dev.id}" type="button" class="btn secondary full" onclick="saveDeviceNote('${dev.id}')">Записать заметку на камеру</button>
     ` : `<p class="muted" style="margin:0;font-size:12px">Заполнено 5/5 заметок. Удалите лишнюю, чтобы добавить новую.</p>`;
+
+    // 3b. Remote Wi-Fi Networks Accordion
+    const wifiNets = Array.isArray(dev.wifi_meta) ? dev.wifi_meta : [];
+    const wifiRows = wifiNets.length
+      ? `<div class="notes-list">${wifiNets.map(w => `
+          <div class="note-row">
+            <div class="note-row-info">
+              <div class="note-row-title">${escapeHtml(w.ssid)}</div>
+              <div class="note-row-meta">
+                ${w.active ? `<span class="pill pill-ok" style="padding:1px 6px;font-size:10px">Подключено</span>` : ""}
+                <span class="pill ${w.status === "synced" ? "pill-blue" : "pill-warn"}" style="padding:1px 6px;font-size:10px">${w.status === "synced" ? "На камере" : "Ждет синхр."}</span>
+              </div>
+            </div>
+            <button type="button" class="btn-mini-del" onclick="deleteDeviceWifi('${dev.id}', '${escapeHtml(w.ssid).replace(/'/g, "&#39;")}')">Удалить</button>
+          </div>
+        `).join("")}</div>`
+      : `<p class="muted" style="margin:0 0 9px;font-size:12px">Сохраненные сети появятся здесь после синхронизации с камерой, или добавьте новую ниже.</p>`;
+
+    const wifiAddForm = wifiNets.length < 5 ? `
+      <input id="wifi-ssid-${dev.id}" type="text" maxlength="32" placeholder="Имя сети Wi-Fi (SSID)" autocomplete="off" style="margin-bottom:7px" />
+      <div class="pass-wrap">
+        <input id="wifi-pass-${dev.id}" type="password" maxlength="63" placeholder="Пароль (пусто, если сеть открытая)" autocomplete="off" />
+        <button id="wifi-eye-${dev.id}" type="button" class="btn-pass-eye" onclick="toggleWifiPassVis('${dev.id}')">Показать</button>
+      </div>
+      <button id="wifi-add-btn-${dev.id}" type="button" class="btn secondary full" onclick="addDeviceWifi('${dev.id}')">Добавить сеть на камеру</button>
+      <p class="muted" style="margin:8px 0 0;font-size:11px">Пароль шифруется и удаляется с сервера сразу после того, как камера его заберет. Для применения зажмите <strong>Низ (1.5с)</strong> на камере.</p>
+    ` : `<p class="muted" style="margin:0;font-size:12px">Сохранено 5/5 сетей. Удалите старую, чтобы добавить новую.</p>`;
+    const wifiBody = wifiRows + wifiAddForm;
 
     // 4. Power & Connectivity Accordion (battery estimates in minutes for LiPo 3.7V 500 mAh)
     const powerBody = `
@@ -713,7 +1001,7 @@ function renderDevices() {
           <select id="cfg-tx-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
             <option value="LOW" ${txPower === "LOW" ? "selected" : ""}>Эко (до 4 м, +12 мин)</option>
             <option value="MID" ${txPower === "MID" ? "selected" : ""}>Баланс (до 8 м, +6 мин)</option>
-            <option value="HIGH" ${txPower === "HIGH" ? "selected" : ""}>Макс — 10м+ дальность</option>
+            <option value="HIGH" ${txPower === "HIGH" ? "selected" : ""}>Макс (10м+ дальность)</option>
           </select>
         </div>
         <div>
@@ -761,7 +1049,7 @@ function renderDevices() {
         <label class="toggle-row" for="cfg-csusp-${dev.id}">
           <div class="toggle-info">
             <strong>Усыплять камеру в чате</strong>
-            <span id="cfg-csusp-save-${dev.id}">Гасит сенсор при чтении — добавляет около +${csuspSaveMin} мин работы</span>
+            <span id="cfg-csusp-save-${dev.id}">Гасит сенсор при чтении, добавляет около +${csuspSaveMin} мин работы</span>
           </div>
           <span class="switch">
             <input id="cfg-csusp-${dev.id}" type="checkbox" ${camSuspend ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
@@ -828,6 +1116,18 @@ function renderDevices() {
           <span id="cfg-bright-val-${dev.id}" class="range-val">${bright}%</span>
         </div>
         <input id="cfg-bright-${dev.id}" type="range" min="10" max="100" step="10" value="${bright}" oninput="updateBrightnessLabel('${dev.id}', this.value)" />
+      </div>
+      <div class="toggle-list">
+        <label class="toggle-row" for="cfg-latex-${dev.id}">
+          <div class="toggle-info">
+            <strong>Формулы LaTeX на экране</strong>
+            <span>Отрисовывает дроби, корни и символы в чате и заметках</span>
+          </div>
+          <span class="switch">
+            <input id="cfg-latex-${dev.id}" type="checkbox" ${cfg.render_latex !== false ? "checked" : ""} />
+            <span class="slider"></span>
+          </span>
+        </label>
       </div>
     `;
 
@@ -913,6 +1213,15 @@ function renderDevices() {
           ) : ""}
 
           ${renderAccordion(
+            `${dev.id}-wifi`,
+            `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>`,
+            "ico-blue",
+            "Сети Wi-Fi",
+            `<span class="pill pill-blue">${wifiNets.length} / 5</span>`,
+            wifiBody
+          )}
+
+          ${renderAccordion(
             `${dev.id}-power`,
             `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="6" width="18" height="12" rx="2" ry="2"/><line x1="23" y1="13" x2="23" y2="11"/></svg>`,
             "ico-green",
@@ -931,6 +1240,15 @@ function renderDevices() {
           )}
 
           ${otaHtml}
+
+          ${renderAccordion(
+            `${dev.id}-guide`,
+            `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+            "ico-blue",
+            "Инструкция по кнопкам",
+            `<span class="pill pill-off">Справка</span>`,
+            renderButtonsGuideHtml()
+          )}
         </div>
 
         <div class="actions-bar">
@@ -1047,6 +1365,26 @@ async function cancelClaimDevice() {
   showToast("Подтверждение отменено");
 }
 
+async function refreshAppStore(devId) {
+  const btn = document.getElementById(`store-ref-btn-${devId}`);
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add("loading");
+  }
+  haptic("light");
+  openAccordions.add(`${devId}-store`);
+  try {
+    await loadState(true);
+    showToast("Магазин приложений обновлен");
+  } finally {
+    const freshBtn = document.getElementById(`store-ref-btn-${devId}`);
+    if (freshBtn) {
+      freshBtn.disabled = false;
+      freshBtn.classList.remove("loading");
+    }
+  }
+}
+
 async function toggleDeviceApp(devId, appId, action) {
   const btn = document.getElementById(`app-btn-${devId}-${appId}`);
   if (btn) {
@@ -1106,6 +1444,7 @@ async function saveDeviceConfig(devId) {
           auto_dim_sec: Number(document.getElementById(`cfg-dim-${devId}`).value),
           viewfinder_fps: Number(document.getElementById(`cfg-fps-${devId}`).value),
           camera_suspend: Boolean(document.getElementById(`cfg-csusp-${devId}`).checked),
+          render_latex: Boolean(document.getElementById(`cfg-latex-${devId}`)?.checked ?? true),
           tz_offset_min: -new Date().getTimezoneOffset()
         }
       })
@@ -1121,6 +1460,82 @@ function updateNoteCounter(devId) {
   const ta = document.getElementById(`note-body-${devId}`);
   const el = document.getElementById(`note-cnt-${devId}`);
   if (ta && el) el.textContent = `${ta.value.length} / 5000 симв.`;
+  if (noteLatexPreviewEnabled[devId]) {
+    updateNoteLatexPreview(devId);
+  }
+}
+
+function toggleNoteLatexPreview(devId) {
+  const chk = document.getElementById(`note-ltx-chk-${devId}`);
+  const win = document.getElementById(`note-ltx-win-${devId}`);
+  const on = Boolean(chk?.checked);
+  noteLatexPreviewEnabled[devId] = on;
+  haptic("light");
+  if (win) {
+    win.classList.toggle("hidden", !on);
+    if (on) updateNoteLatexPreview(devId);
+  }
+}
+
+function updateNoteLatexPreview(devId) {
+  const ta = document.getElementById(`note-body-${devId}`);
+  const win = document.getElementById(`note-ltx-win-${devId}`);
+  if (!win) return;
+  win.innerHTML = renderLocalLatexHtml(ta ? ta.value : "");
+}
+
+function toggleWifiPassVis(devId) {
+  const inp = document.getElementById(`wifi-pass-${devId}`);
+  const btn = document.getElementById(`wifi-eye-${devId}`);
+  if (!inp || !btn) return;
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  btn.textContent = show ? "Скрыть" : "Показать";
+}
+
+async function addDeviceWifi(devId) {
+  const ssidEl = document.getElementById(`wifi-ssid-${devId}`);
+  const passEl = document.getElementById(`wifi-pass-${devId}`);
+  const ssid = (ssidEl?.value || "").trim();
+  const password = passEl?.value || "";
+  if (!ssid) return showToast("Введите имя сети Wi-Fi (SSID)");
+  if (password.length > 0 && password.length < 4) {
+    return showToast("Пароль слишком короткий (или оставьте пустым для открытой сети)");
+  }
+
+  const btn = document.getElementById(`wifi-add-btn-${devId}`);
+  if (btn) btn.disabled = true;
+  haptic("medium");
+  try {
+    await apiFetch("/api/devices/wifi/add", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId, ssid, password })
+    });
+    if (ssidEl) ssidEl.value = "";
+    if (passEl) passEl.value = "";
+    openAccordions.add(`${devId}-wifi`);
+    showToast("Сеть добавлена в очередь! Зажмите Низ (1.5с) на камере.");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function deleteDeviceWifi(devId, ssid) {
+  haptic("light");
+  try {
+    await apiFetch("/api/devices/wifi/delete", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId, ssid })
+    });
+    openAccordions.add(`${devId}-wifi`);
+    showToast("Сеть удалена (пропадет с камеры при синхронизации)");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  }
 }
 
 async function saveDeviceNote(devId) {
