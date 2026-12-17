@@ -65,6 +65,7 @@ const PROMPT_PRESETS = {
   study: "Отвечай максимально кратко, по делу, без лишних вступлений, на русском языке. Для математических и физических формул используй чистый LaTeX ($...$ в строке и $$...$$ для основных формул). Не используй эмодзи и таблицы. Если на фото задача или вопрос, дай сразу решение и ответ.",
   translate: "Переведи весь текст с изображения на естественный русский язык. Выводи только перевод без комментариев, эмодзи и Markdown.",
   brief: "Опиши одним-двумя короткими предложениями на русском языке, что изображено на фото или ответь на главный вопрос на снимке. Без разметки и спецсимволов.",
+  graph: "Построй понятный график, схему или геометрическую фигуру по задаче на фото и кратко поясни решение на русском языке. Для формул используй LaTeX ($...$ и $$...$$), без эмодзи и таблиц.",
   step: "Подробно и понятно объясни решение задачи или тему с фото по шагам на русском языке. Для формул используй LaTeX ($...$ и $$...$$), без эмодзи."
 };
 
@@ -72,7 +73,7 @@ const DEFAULT_DEVICE_PROMPTS = [
   { name: "Учёба", prompt: PROMPT_PRESETS.study },
   { name: "Перевод", prompt: PROMPT_PRESETS.translate },
   { name: "Кратко", prompt: PROMPT_PRESETS.brief },
-  { name: "Шаг", prompt: PROMPT_PRESETS.step }
+  { name: "График", prompt: PROMPT_PRESETS.graph }
 ];
 
 const devicePromptDrafts = {};
@@ -344,7 +345,7 @@ function applyPreset(devId, key) {
   haptic("light");
   const el = document.getElementById(`cfg-prompt-${devId}`);
   const nameEl = document.getElementById(`cfg-pname-${devId}`);
-  const presetNames = { study: "Учёба", translate: "Перевод", brief: "Кратко", step: "Шаг" };
+  const presetNames = { study: "Учёба", translate: "Перевод", brief: "Кратко", graph: "График", step: "Шаг" };
   if (el && PROMPT_PRESETS[key]) {
     el.value = PROMPT_PRESETS[key];
     onPromptTextInput(devId);
@@ -353,6 +354,15 @@ function applyPreset(devId, key) {
       onPromptNameInput(devId);
     }
     showToast(`Шаблон «${presetNames[key] || key}» подставлен в слот ${(deviceActivePromptSlot[devId] ?? 0) + 1}`);
+  }
+}
+
+function toggleGraphSettingsRow(devId) {
+  const on = Boolean(document.getElementById(`cfg-graphs-${devId}`)?.checked);
+  const row = document.getElementById(`cfg-graph-opts-${devId}`);
+  if (row) {
+    row.style.opacity = on ? "1" : "0.45";
+    row.style.pointerEvents = on ? "auto" : "none";
   }
 }
 
@@ -865,9 +875,11 @@ function renderDevices() {
         <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'study')">Учёба</button>
         <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'translate')">Перевод</button>
         <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'brief')">Кратко</button>
+        <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'graph')">График</button>
         <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'step')">Пошагово</button>
       </div>
       <textarea id="cfg-prompt-${dev.id}" oninput="onPromptTextInput('${dev.id}')">${escapeHtml(prompts[activeSlot].prompt)}</textarea>
+      <p class="muted" style="margin:6px 0 0;font-size:11px">4-й слот («График») автоматически строит функции, экономические схемы, геометрию, круги Венна и диаграммы прямо на экране камеры.</p>
     `;
 
     // 2. Cloud App Store Accordion (with Refresh button)
@@ -1128,6 +1140,33 @@ function renderDevices() {
             <span class="slider"></span>
           </span>
         </label>
+        <label class="toggle-row" for="cfg-graphs-${dev.id}">
+          <div class="toggle-info">
+            <strong>Графики и схемы в чате</strong>
+            <span>Камера сама рисует функции, экономику, геометрию, круги Венна и диаграммы</span>
+          </div>
+          <span class="switch">
+            <input id="cfg-graphs-${dev.id}" type="checkbox" ${cfg.render_graphs !== false ? "checked" : ""} onchange="toggleGraphSettingsRow('${dev.id}')" />
+            <span class="slider"></span>
+          </span>
+        </label>
+      </div>
+      <div id="cfg-graph-opts-${dev.id}" class="grid-2" style="margin-top:9px;${cfg.render_graphs === false ? "opacity:0.45;pointer-events:none;" : ""}">
+        <div>
+          <label>Когда строить графики</label>
+          <select id="cfg-gmode-${dev.id}">
+            <option value="AUTO" ${(cfg.graph_mode || "AUTO").toUpperCase() === "AUTO" ? "selected" : ""}>Авто + слот «График»</option>
+            <option value="SLOT_ONLY" ${(cfg.graph_mode || "AUTO").toUpperCase() === "SLOT_ONLY" ? "selected" : ""}>Только слот «График»</option>
+          </select>
+        </div>
+        <div>
+          <label>Размер графиков</label>
+          <select id="cfg-gsize-${dev.id}">
+            <option value="ADAPTIVE" ${(cfg.graph_size || "ADAPTIVE").toUpperCase() === "ADAPTIVE" ? "selected" : ""}>Адаптивный (100-300 px)</option>
+            <option value="COMPACT" ${(cfg.graph_size || "ADAPTIVE").toUpperCase() === "COMPACT" ? "selected" : ""}>Компактный (100-190 px)</option>
+            <option value="LARGE" ${(cfg.graph_size || "ADAPTIVE").toUpperCase() === "LARGE" ? "selected" : ""}>Крупный (170-300 px)</option>
+          </select>
+        </div>
       </div>
     `;
 
@@ -1445,6 +1484,9 @@ async function saveDeviceConfig(devId) {
           viewfinder_fps: Number(document.getElementById(`cfg-fps-${devId}`).value),
           camera_suspend: Boolean(document.getElementById(`cfg-csusp-${devId}`).checked),
           render_latex: Boolean(document.getElementById(`cfg-latex-${devId}`)?.checked ?? true),
+          render_graphs: Boolean(document.getElementById(`cfg-graphs-${devId}`)?.checked ?? true),
+          graph_mode: document.getElementById(`cfg-gmode-${devId}`)?.value || "AUTO",
+          graph_size: document.getElementById(`cfg-gsize-${devId}`)?.value || "ADAPTIVE",
           tz_offset_min: -new Date().getTimezoneOffset()
         }
       })
