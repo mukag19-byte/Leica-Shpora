@@ -1,5 +1,7 @@
-const PRIMARY_API = "https://functions.yandexcloud.net/d4e0k0cqqamgvd77vc4s";
-const FALLBACK_API = "https://zehdjfsfybbjuyvzsuvs.supabase.co/functions/v1/spora-api";
+const API_ENDPOINTS = [
+  "https://functions.yandexcloud.net/d4e0k0cqqamgvd77vc4s",
+  "https://zehdjfsfybbjuyvzsuvs.supabase.co/functions/v1/spora-api"
+];
 const DEVICE_IMAGE_PATH = "assets/device.png?v=12";
 
 const tg = window.Telegram?.WebApp;
@@ -61,19 +63,20 @@ let state = {
 let bindFolderOpen = false;
 const openAccordions = new Set(); // Keeps expanded sections open across loadState() refreshes
 
-const PROMPT_PRESETS = {
-  study: "Отвечай максимально кратко, по делу, без лишних вступлений, на русском языке. Для математических и физических формул используй чистый LaTeX ($...$ в строке и $$...$$ для основных формул). Не используй эмодзи и таблицы. Если на фото задача или вопрос, дай сразу решение и ответ.",
-  translate: "Переведи весь текст с изображения на естественный русский язык. Выводи только перевод без комментариев, эмодзи и Markdown.",
-  brief: "Опиши одним-двумя короткими предложениями на русском языке, что изображено на фото или ответь на главный вопрос на снимке. Без разметки и спецсимволов.",
-  graph: "Построй понятный график, схему или геометрическую фигуру по задаче на фото и кратко поясни решение на русском языке. Для формул используй LaTeX ($...$ и $$...$$), без эмодзи и таблиц.",
-  step: "Подробно и понятно объясни решение задачи или тему с фото по шагам на русском языке. Для формул используй LaTeX ($...$ и $$...$$), без эмодзи."
+const PROMPT_MODES = {
+  study: { name: "Учёба", label: "Учёба", desc: "Быстрое решение задач и формул по фото." },
+  translate: { name: "Перевод", label: "Перевод", desc: "Естественный перевод текста с фото на русский." },
+  brief: { name: "Кратко", label: "Кратко", desc: "Короткий ответ по сути в 1-2 предложения." },
+  graph: { name: "График", label: "График", desc: "Построение графиков, схем, фигур и диаграмм." },
+  step: { name: "Шаг", label: "Пошагово", desc: "Подробное объяснение решения шаг за шагом." },
+  custom: { name: "Свой", label: "Свой режим", desc: "Задайте своё короткое пожелание к стилю ответа." }
 };
 
 const DEFAULT_DEVICE_PROMPTS = [
-  { name: "Учёба", prompt: PROMPT_PRESETS.study },
-  { name: "Перевод", prompt: PROMPT_PRESETS.translate },
-  { name: "Кратко", prompt: PROMPT_PRESETS.brief },
-  { name: "График", prompt: PROMPT_PRESETS.graph }
+  { name: "Учёба", mode: "study", custom_prompt: "" },
+  { name: "Перевод", mode: "translate", custom_prompt: "" },
+  { name: "Кратко", mode: "brief", custom_prompt: "" },
+  { name: "График", mode: "graph", custom_prompt: "" }
 ];
 
 const devicePromptDrafts = {};
@@ -82,7 +85,7 @@ const noteLatexPreviewEnabled = {};
 
 const POWER_PRESETS = {
   eco: {
-    label: "Эко (500 mAh)",
+    label: "Эко",
     wifi_tx_power: "LOW",
     wifi_modem_sleep: true,
     viewfinder_fps: 6,
@@ -221,9 +224,7 @@ async function apiFetch(path, options = {}) {
     }
   };
 
-  const bases = [];
-  if (PRIMARY_API && PRIMARY_API !== "YANDEX_URL_PLACEHOLDER") bases.push(PRIMARY_API);
-  if (FALLBACK_API && !bases.includes(FALLBACK_API)) bases.push(FALLBACK_API);
+  const bases = API_ENDPOINTS.filter(Boolean);
 
   let lastNetErr = null;
   for (let i = 0; i < bases.length; i++) {
@@ -238,7 +239,7 @@ async function apiFetch(path, options = {}) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       if ((res.status === 502 || res.status === 503 || res.status === 504) && i + 1 < bases.length) {
-        lastNetErr = new Error(data.error || `Прокси вернул ${res.status}`);
+        lastNetErr = new Error(data.error || `Сервер временно недоступен (${res.status})`);
         continue;
       }
       const err = new Error(data.error || `Ошибка сервера (${res.status})`);
@@ -278,7 +279,7 @@ function formatStorageSize(kb) {
 }
 
 // ============================================================================
-// Prompt Slots & Power Helpers
+// Mode Slots & Power Helpers
 // ============================================================================
 function getDevicePrompts(dev) {
   const cfg = dev?.config_json || {};
@@ -287,9 +288,42 @@ function getDevicePrompts(dev) {
     const src = raw && raw[idx] && typeof raw[idx] === "object" ? raw[idx] : null;
     const rawName = String(src?.name ?? def.name).trim();
     const name = Array.from(rawName).slice(0, 7).join("").trim() || def.name;
-    const fallbackPrompt = idx === 0 && cfg.system_prompt ? String(cfg.system_prompt) : def.prompt;
-    const prompt = String(src?.prompt ?? fallbackPrompt).trim() || fallbackPrompt;
-    return { name, prompt };
+    const rawMode = String(src?.mode || "").toLowerCase();
+    const mode = PROMPT_MODES[rawMode] ? rawMode : def.mode;
+    const custom_prompt = mode === "custom" ? String(src?.custom_prompt || "").trim().slice(0, 600) : "";
+    return { name, mode, custom_prompt };
+  });
+}
+
+function updatePromptSlotUi(devId) {
+  const drafts = devicePromptDrafts[devId];
+  const idx = deviceActivePromptSlot[devId] ?? 0;
+  const cur = drafts?.[idx];
+  if (!cur) return;
+
+  const modeInfo = PROMPT_MODES[cur.mode] || PROMPT_MODES.study;
+  const nameInput = document.getElementById(`cfg-pname-${devId}`);
+  const descEl = document.getElementById(`cfg-pmode-desc-${devId}`);
+  const customWrap = document.getElementById(`cfg-pcustom-wrap-${devId}`);
+  const customInput = document.getElementById(`cfg-prompt-${devId}`);
+  const badge = document.getElementById(`cfg-pslot-badge-${devId}`);
+
+  if (nameInput) nameInput.value = cur.name;
+  if (badge) badge.textContent = `Слот ${idx + 1} из 4`;
+  if (descEl) descEl.textContent = modeInfo.desc;
+  if (customWrap) customWrap.classList.toggle("hidden", cur.mode !== "custom");
+  if (customInput) customInput.value = cur.custom_prompt || "";
+
+  for (let i = 0; i < 4; i++) {
+    const btn = document.getElementById(`pslot-btn-${devId}-${i}`);
+    if (btn) {
+      btn.classList.toggle("active", i === idx);
+      btn.textContent = drafts[i].name || DEFAULT_DEVICE_PROMPTS[i].name;
+    }
+  }
+  Object.keys(PROMPT_MODES).forEach(k => {
+    const chip = document.getElementById(`pmode-chip-${devId}-${k}`);
+    if (chip) chip.classList.toggle("active", cur.mode === k);
   });
 }
 
@@ -300,25 +334,16 @@ function selectPromptSlot(devId, slotIdx) {
 
   const prevIdx = deviceActivePromptSlot[devId] ?? 0;
   const nameInput = document.getElementById(`cfg-pname-${devId}`);
-  const promptInput = document.getElementById(`cfg-prompt-${devId}`);
+  const customInput = document.getElementById(`cfg-prompt-${devId}`);
   if (drafts[prevIdx]) {
     if (nameInput) drafts[prevIdx].name = Array.from(nameInput.value.trim()).slice(0, 7).join("");
-    if (promptInput) drafts[prevIdx].prompt = promptInput.value;
+    if (customInput && drafts[prevIdx].mode === "custom") {
+      drafts[prevIdx].custom_prompt = customInput.value.slice(0, 600);
+    }
   }
 
   deviceActivePromptSlot[devId] = slotIdx;
-  if (nameInput) nameInput.value = drafts[slotIdx].name;
-  if (promptInput) promptInput.value = drafts[slotIdx].prompt;
-  const badge = document.getElementById(`cfg-pslot-badge-${devId}`);
-  if (badge) badge.textContent = `Слот ${slotIdx + 1} из 4`;
-
-  for (let i = 0; i < 4; i++) {
-    const btn = document.getElementById(`pslot-btn-${devId}-${i}`);
-    if (btn) {
-      btn.classList.toggle("active", i === slotIdx);
-      btn.textContent = drafts[i].name || DEFAULT_DEVICE_PROMPTS[i].name;
-    }
-  }
+  updatePromptSlotUi(devId);
 }
 
 function onPromptNameInput(devId) {
@@ -336,25 +361,29 @@ function onPromptNameInput(devId) {
 function onPromptTextInput(devId) {
   const drafts = devicePromptDrafts[devId];
   const idx = deviceActivePromptSlot[devId] ?? 0;
-  const promptInput = document.getElementById(`cfg-prompt-${devId}`);
-  if (!drafts || !drafts[idx] || !promptInput) return;
-  drafts[idx].prompt = promptInput.value;
+  const customInput = document.getElementById(`cfg-prompt-${devId}`);
+  if (!drafts || !drafts[idx] || !customInput) return;
+  if (drafts[idx].mode === "custom") {
+    drafts[idx].custom_prompt = customInput.value.slice(0, 600);
+  }
 }
 
 function applyPreset(devId, key) {
+  const drafts = devicePromptDrafts[devId];
+  const idx = deviceActivePromptSlot[devId] ?? 0;
+  const modeInfo = PROMPT_MODES[key];
+  if (!drafts || !drafts[idx] || !modeInfo) return;
   haptic("light");
-  const el = document.getElementById(`cfg-prompt-${devId}`);
-  const nameEl = document.getElementById(`cfg-pname-${devId}`);
-  const presetNames = { study: "Учёба", translate: "Перевод", brief: "Кратко", graph: "График", step: "Шаг" };
-  if (el && PROMPT_PRESETS[key]) {
-    el.value = PROMPT_PRESETS[key];
-    onPromptTextInput(devId);
-    if (nameEl && presetNames[key]) {
-      nameEl.value = presetNames[key];
-      onPromptNameInput(devId);
-    }
-    showToast(`Шаблон «${presetNames[key] || key}» подставлен в слот ${(deviceActivePromptSlot[devId] ?? 0) + 1}`);
+
+  drafts[idx].mode = key;
+  if (key !== "custom") {
+    drafts[idx].name = modeInfo.name;
+    drafts[idx].custom_prompt = "";
+  } else if (!drafts[idx].name || Object.values(PROMPT_MODES).some(m => m.name === drafts[idx].name)) {
+    drafts[idx].name = "Свой";
   }
+  updatePromptSlotUi(devId);
+  showToast(`Режим «${modeInfo.label}» выбран для слота ${idx + 1}`);
 }
 
 function toggleGraphSettingsRow(devId) {
@@ -367,7 +396,6 @@ function toggleGraphSettingsRow(devId) {
 }
 
 function estimateBatteryMinutes(cfg) {
-  // Usable energy of 3.7V 500 mAh LiPo down to ~3.4V cutoff (~470 mAh)
   const USABLE_MAH = 470;
   const tx = String(cfg.wifi_tx_power || "MID").toUpperCase();
   const msleep = cfg.wifi_modem_sleep !== false;
@@ -446,7 +474,7 @@ function updatePowerBadgeFromForm(devId) {
   );
   const msleepEl = document.getElementById(`cfg-msleep-save-${devId}`);
   if (msleepEl) {
-    msleepEl.textContent = `Добавляет около +${msleepSave} мин работы; отключите на слабом сигнале 10м+`;
+    msleepEl.textContent = `Продлевает работу примерно на +${msleepSave} мин; отключите при слабом сигнале`;
   }
 
   const csuspSave = Math.max(
@@ -456,7 +484,7 @@ function updatePowerBadgeFromForm(devId) {
   );
   const csuspEl = document.getElementById(`cfg-csusp-save-${devId}`);
   if (csuspEl) {
-    csuspEl.textContent = `Гасит сенсор при чтении, добавляет около +${csuspSave} мин работы`;
+    csuspEl.textContent = `Снижает расход заряда при чтении ответов (+${csuspSave} мин)`;
   }
 
   ["eco", "balanced", "range"].forEach(k => {
@@ -485,7 +513,7 @@ function applyPowerPreset(devId, presetKey) {
 }
 
 // ============================================================================
-// Pure-JS Local LaTeX Renderer (100% offline, zero CDN dependency, XSS-safe)
+// Formula Preview
 // ============================================================================
 const LATEX_SYMBOLS = {
   alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε",
@@ -674,9 +702,9 @@ function renderButtonsGuideHtml() {
       title: "В любом режиме",
       rows: [
         ["Средняя + Низ (2 сек)", "Открыть меню приложений"],
-        ["Верх (3 сек)", "Меню выключения (Deep Sleep)"],
-        ["Низ (1.5 сек)", "Синхронизация настроек, Wi-Fi, заметок и приложений"],
-        ["Средняя (1.5 сек)", "Точка доступа Wi-Fi (Leicatec-Setup, 192.168.4.1)"]
+        ["Верх (3 сек)", "Меню выключения"],
+        ["Низ (1.5 сек)", "Синхронизация настроек и заметок"],
+        ["Средняя (1.5 сек)", "Режим настройки Wi-Fi"]
       ]
     },
     {
@@ -685,7 +713,7 @@ function renderButtonsGuideHtml() {
         ["Средняя (в камере)", "Сделать фото"],
         ["Верх (в камере)", "Открыть чат с ответами ИИ"],
         ["Средняя (на фото)", "Отправить фото в нейросеть"],
-        ["Низ (на фото)", "Переключить быстрый промпт (4 слота)"],
+        ["Низ (на фото)", "Переключить быстрый режим (4 слота)"],
         ["Верх (на фото)", "Переснять фото"]
       ]
     },
@@ -693,10 +721,10 @@ function renderButtonsGuideHtml() {
       title: "Чат, заметки и приложения",
       rows: [
         ["Верх / Низ (клик или удержание)", "Прокрутка текста или выбор пункта"],
-        ["Средняя", "Назад к камере / открыть пункт / прыжок в играх"],
+        ["Средняя", "Назад к камере / открыть пункт / действие в играх"],
         ["Низ (удержать в списке)", "Удалить заметку или прошлую сессию"],
         ["Верх (в играх)", "Выход обратно в меню приложений"],
-        ["Низ (экран 2FA-привязки)", "Отклонить чужой запрос и сменить код"]
+        ["Низ (при подтверждении привязки)", "Отклонить чужой запрос и сменить код"]
       ]
     }
   ];
@@ -823,7 +851,7 @@ function renderDevices() {
     const installedApps = Array.isArray(dev.installed_apps) ? dev.installed_apps : ["notes"];
     const hasNotesInstalled = installedApps.includes("notes");
 
-    // Storage telemetry (% filled Flash memory on ESP32 LittleFS)
+    // Storage
     const totalKb = Math.max(64, Number(dev.storage_total_kb || 7936));
     const reportedUsedKb = Number(dev.storage_used_kb || 0);
     // Estimate baseline if device hasn't synced telemetry yet
@@ -846,7 +874,7 @@ function renderDevices() {
     ).join("");
 
     const otaStatus = dev.target_fw_id
-      ? `<span class="pill pill-warn">Ждёт OTA</span>`
+      ? `<span class="pill pill-warn">Обновление</span>`
       : `<span class="pill pill-ok">v${escapeHtml(dev.current_fw_version || "1.0")}</span>`;
 
     const online = isRecentlyOnline(dev.last_seen_at);
@@ -854,14 +882,15 @@ function renderDevices() {
     devicePromptDrafts[dev.id] = prompts.map(p => ({ ...p }));
     const activeSlot = Math.min(3, Math.max(0, deviceActivePromptSlot[dev.id] ?? 0));
     deviceActivePromptSlot[dev.id] = activeSlot;
+    const curSlot = prompts[activeSlot];
+    const curModeInfo = PROMPT_MODES[curSlot.mode] || PROMPT_MODES.study;
 
-    // 1. AI & 4 Prompts Accordion
     const aiBody = `
       <div style="margin-bottom:10px">
-        <label>Модель ИИ</label>
+        <label>Режим нейросети</label>
         <select id="cfg-model-${dev.id}">${modelOptions}</select>
       </div>
-      <label>Быстрые промпты (переключение нижней кнопкой на фото)</label>
+      <label>Быстрые режимы (переключение нижней кнопкой на фото)</label>
       <div class="prompt-slots">
         ${prompts.map((p, idx) => `
           <button type="button" id="pslot-btn-${dev.id}-${idx}" class="prompt-slot-btn ${idx === activeSlot ? "active" : ""}" onclick="selectPromptSlot('${dev.id}', ${idx})">${escapeHtml(p.name)}</button>
@@ -869,17 +898,17 @@ function renderDevices() {
       </div>
       <div class="prompt-name-row">
         <span id="cfg-pslot-badge-${dev.id}" class="prompt-slot-badge">Слот ${activeSlot + 1} из 4</span>
-        <input id="cfg-pname-${dev.id}" type="text" maxlength="7" placeholder="Имя (до 7 букв)" value="${escapeHtml(prompts[activeSlot].name)}" oninput="onPromptNameInput('${dev.id}')" />
+        <input id="cfg-pname-${dev.id}" type="text" maxlength="7" placeholder="Имя (до 7 букв)" value="${escapeHtml(curSlot.name)}" oninput="onPromptNameInput('${dev.id}')" />
       </div>
       <div class="presets">
-        <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'study')">Учёба</button>
-        <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'translate')">Перевод</button>
-        <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'brief')">Кратко</button>
-        <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'graph')">График</button>
-        <button type="button" class="chip" onclick="applyPreset('${dev.id}', 'step')">Пошагово</button>
+        ${Object.entries(PROMPT_MODES).map(([k, m]) => `
+          <button type="button" id="pmode-chip-${dev.id}-${k}" class="chip ${curSlot.mode === k ? "active" : ""}" onclick="applyPreset('${dev.id}', '${k}')">${escapeHtml(m.label)}</button>
+        `).join("")}
       </div>
-      <textarea id="cfg-prompt-${dev.id}" oninput="onPromptTextInput('${dev.id}')">${escapeHtml(prompts[activeSlot].prompt)}</textarea>
-      <p class="muted" style="margin:6px 0 0;font-size:11px">4-й слот («График») автоматически строит функции, экономические схемы, геометрию, круги Венна и диаграммы прямо на экране камеры.</p>
+      <p id="cfg-pmode-desc-${dev.id}" class="muted" style="margin:6px 0 0;font-size:12px">${escapeHtml(curModeInfo.desc)}</p>
+      <div id="cfg-pcustom-wrap-${dev.id}" class="${curSlot.mode === "custom" ? "" : "hidden"}" style="margin-top:8px">
+        <textarea id="cfg-prompt-${dev.id}" maxlength="600" placeholder="Напишите короткое пожелание (например: отвечай на английском или проверяй ошибки)..." oninput="onPromptTextInput('${dev.id}')">${escapeHtml(curSlot.custom_prompt || "")}</textarea>
+      </div>
     `;
 
     // 2. Cloud App Store Accordion (with Refresh button)
@@ -917,7 +946,7 @@ function renderDevices() {
       </div>
     ` : `<p class="muted" style="margin:0">Каталог пока пуст. Нажмите «Обновить» выше.</p>`);
 
-    // 3. Notes Accordion (with Local LaTeX Live Preview toggle!)
+    // Notes
     const notes = Array.isArray(dev.notes_meta) ? dev.notes_meta : [];
     const latexPreviewOn = Boolean(noteLatexPreviewEnabled[dev.id]);
     const notesRows = notes.length
@@ -933,18 +962,18 @@ function renderDevices() {
             <button type="button" class="btn-mini-del" onclick="deleteDeviceNote('${dev.id}', '${escapeHtml(n.id)}')">Удалить</button>
           </div>
         `).join("")}</div>`
-      : `<p class="muted" style="margin:0 0 9px;font-size:12px">Заметок пока нет. Текст записывается в память камеры и удаляется с сервера.</p>`;
+      : `<p class="muted" style="margin:0 0 9px;font-size:12px">Заметок пока нет.</p>`;
 
     const notesAddForm = notes.length < 5 ? `
       <input id="note-title-${dev.id}" type="text" maxlength="48" placeholder="Заголовок заметки" style="margin-bottom:7px" />
-      <textarea id="note-body-${dev.id}" maxlength="5000" rows="3" placeholder="Текст заметки до 5000 символов (формулы LaTeX через $...$ или $$...$$)..." oninput="updateNoteCounter('${dev.id}')"></textarea>
+      <textarea id="note-body-${dev.id}" maxlength="5000" rows="3" placeholder="Текст заметки до 5000 символов (поддерживаются формулы)..." oninput="updateNoteCounter('${dev.id}')"></textarea>
       <div class="latex-bar">
         <label class="latex-switch-label" for="note-ltx-chk-${dev.id}">
           <span class="switch switch-sm">
             <input id="note-ltx-chk-${dev.id}" type="checkbox" ${latexPreviewOn ? "checked" : ""} onchange="toggleNoteLatexPreview('${dev.id}')" />
             <span class="slider"></span>
           </span>
-          <span>Отрисовка LaTeX</span>
+          <span>Предпросмотр формул</span>
         </label>
         <div id="note-cnt-${dev.id}" class="char-counter" style="margin:0">0 / 5000 симв.</div>
       </div>
@@ -978,15 +1007,14 @@ function renderDevices() {
         <button id="wifi-eye-${dev.id}" type="button" class="btn-pass-eye" onclick="toggleWifiPassVis('${dev.id}')">Показать</button>
       </div>
       <button id="wifi-add-btn-${dev.id}" type="button" class="btn secondary full" onclick="addDeviceWifi('${dev.id}')">Добавить сеть на камеру</button>
-      <p class="muted" style="margin:8px 0 0;font-size:11px">Пароль шифруется и удаляется с сервера сразу после того, как камера его заберет. Для применения зажмите <strong>Низ (1.5с)</strong> на камере.</p>
+      <p class="muted" style="margin:8px 0 0;font-size:11px">Для применения зажмите <strong>Низ (1.5с)</strong> на камере.</p>
     ` : `<p class="muted" style="margin:0;font-size:12px">Сохранено 5/5 сетей. Удалите старую, чтобы добавить новую.</p>`;
     const wifiBody = wifiRows + wifiAddForm;
 
-    // 4. Power & Connectivity Accordion (battery estimates in minutes for LiPo 3.7V 500 mAh)
     const powerBody = `
       <div class="battery-est-box">
         <div class="battery-est-head">
-          <span class="battery-est-label">АКБ LiPo 3.7V 500 mAh · Прогноз работы</span>
+          <span class="battery-est-label">Прогноз автономной работы</span>
           <span id="power-est-val-${dev.id}" class="battery-est-val">${formatRuntimeShort(estMinutes)}</span>
         </div>
         <div class="battery-est-track">
@@ -1009,20 +1037,20 @@ function renderDevices() {
       </div>
       <div class="grid-2">
         <div>
-          <label>Мощность Wi-Fi</label>
+          <label>Уровень сигнала Wi-Fi</label>
           <select id="cfg-tx-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
-            <option value="LOW" ${txPower === "LOW" ? "selected" : ""}>Эко (до 4 м, +12 мин)</option>
-            <option value="MID" ${txPower === "MID" ? "selected" : ""}>Баланс (до 8 м, +6 мин)</option>
-            <option value="HIGH" ${txPower === "HIGH" ? "selected" : ""}>Макс (10м+ дальность)</option>
+            <option value="LOW" ${txPower === "LOW" ? "selected" : ""}>Эко (+12 мин)</option>
+            <option value="MID" ${txPower === "MID" ? "selected" : ""}>Баланс (+6 мин)</option>
+            <option value="HIGH" ${txPower === "HIGH" ? "selected" : ""}>Макс (10м+)</option>
           </select>
         </div>
         <div>
-          <label>Видоискатель (FPS)</label>
+          <label>Плавность экрана</label>
           <select id="cfg-fps-${dev.id}" onchange="updatePowerBadgeFromForm('${dev.id}')">
-            <option value="6" ${vfFps === 6 ? "selected" : ""}>6 FPS (Эко, +18 мин)</option>
-            <option value="10" ${vfFps === 10 ? "selected" : ""}>10 FPS (Баланс, +12 мин)</option>
-            <option value="15" ${vfFps === 15 ? "selected" : ""}>15 FPS (Плавно, +5 мин)</option>
-            <option value="20" ${vfFps === 20 ? "selected" : ""}>20 FPS (Макс)</option>
+            <option value="6" ${vfFps === 6 ? "selected" : ""}>Эко (+18 мин)</option>
+            <option value="10" ${vfFps === 10 ? "selected" : ""}>Баланс (+12 мин)</option>
+            <option value="15" ${vfFps === 15 ? "selected" : ""}>Плавно (+5 мин)</option>
+            <option value="20" ${vfFps === 20 ? "selected" : ""}>Макс</option>
           </select>
         </div>
         <div>
@@ -1036,7 +1064,7 @@ function renderDevices() {
           </select>
         </div>
         <div>
-          <label>Автосон (Deep Sleep)</label>
+          <label>Автовыключение</label>
           <select id="cfg-sleep-${dev.id}">
             <option value="0" ${sleepSec === 0 ? "selected" : ""}>Выкл</option>
             <option value="60" ${sleepSec === 60 ? "selected" : ""}>1 минута</option>
@@ -1050,8 +1078,8 @@ function renderDevices() {
       <div class="toggle-list">
         <label class="toggle-row" for="cfg-msleep-${dev.id}">
           <div class="toggle-info">
-            <strong>Сон Wi-Fi модема</strong>
-            <span id="cfg-msleep-save-${dev.id}">Добавляет около +${msleepSaveMin} мин работы; отключите на слабом сигнале 10м+</span>
+            <strong>Экономия Wi-Fi</strong>
+            <span id="cfg-msleep-save-${dev.id}">Продлевает работу примерно на +${msleepSaveMin} мин; отключите при слабом сигнале</span>
           </div>
           <span class="switch">
             <input id="cfg-msleep-${dev.id}" type="checkbox" ${modemSleep ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
@@ -1060,8 +1088,8 @@ function renderDevices() {
         </label>
         <label class="toggle-row" for="cfg-csusp-${dev.id}">
           <div class="toggle-info">
-            <strong>Усыплять камеру в чате</strong>
-            <span id="cfg-csusp-save-${dev.id}">Гасит сенсор при чтении, добавляет около +${csuspSaveMin} мин работы</span>
+            <strong>Энергосбережение при чтении</strong>
+            <span id="cfg-csusp-save-${dev.id}">Снижает расход заряда при чтении ответов (+${csuspSaveMin} мин)</span>
           </div>
           <span class="switch">
             <input id="cfg-csusp-${dev.id}" type="checkbox" ${camSuspend ? "checked" : ""} onchange="updatePowerBadgeFromForm('${dev.id}')" />
@@ -1071,7 +1099,6 @@ function renderDevices() {
       </div>
     `;
 
-    // 5. Camera & Display Accordion
     const camBody = `
       <div class="grid-2" style="margin-bottom:9px">
         <div>
@@ -1079,20 +1106,20 @@ function renderDevices() {
           <input id="cfg-name-${dev.id}" type="text" maxlength="32" value="${escapeHtml(dev.name)}" />
         </div>
         <div>
-          <label>Сенсор камеры</label>
+          <label>Модуль камеры</label>
           <select id="cfg-sensor-${dev.id}">
-            <option value="AUTO" ${(cfg.camera_sensor || "AUTO") === "AUTO" ? "selected" : ""}>Авто (по чипу)</option>
-            <option value="OV3660" ${cfg.camera_sensor === "OV3660" ? "selected" : ""}>OV3660 (3 МП)</option>
-            <option value="OV2640" ${cfg.camera_sensor === "OV2640" ? "selected" : ""}>OV2640 (2 МП)</option>
-            <option value="OV5640" ${cfg.camera_sensor === "OV5640" ? "selected" : ""}>OV5640 (5 МП)</option>
+            <option value="AUTO" ${(cfg.camera_sensor || "AUTO") === "AUTO" ? "selected" : ""}>Авто</option>
+            <option value="OV3660" ${cfg.camera_sensor === "OV3660" ? "selected" : ""}>3 МП</option>
+            <option value="OV2640" ${cfg.camera_sensor === "OV2640" ? "selected" : ""}>2 МП</option>
+            <option value="OV5640" ${cfg.camera_sensor === "OV5640" ? "selected" : ""}>5 МП</option>
           </select>
         </div>
         <div>
           <label>Качество фото</label>
           <select id="cfg-quality-${dev.id}">
-            <option value="SXGA" ${cfg.photo_quality === "SXGA" ? "selected" : ""}>SXGA (1280×1024)</option>
-            <option value="XGA" ${cfg.photo_quality === "XGA" ? "selected" : ""}>XGA (1024×768)</option>
-            <option value="SVGA" ${cfg.photo_quality === "SVGA" ? "selected" : ""}>SVGA (800×600)</option>
+            <option value="SXGA" ${cfg.photo_quality === "SXGA" ? "selected" : ""}>Высокое</option>
+            <option value="XGA" ${cfg.photo_quality === "XGA" ? "selected" : ""}>Среднее</option>
+            <option value="SVGA" ${cfg.photo_quality === "SVGA" ? "selected" : ""}>Быстрое</option>
           </select>
         </div>
         <div>
@@ -1116,9 +1143,9 @@ function renderDevices() {
         <div>
           <label>Размер текста</label>
           <select id="cfg-tsize-${dev.id}">
-            <option value="SMALL" ${(cfg.text_size || "MEDIUM").toUpperCase() === "SMALL" ? "selected" : ""}>Мелкий (5×8)</option>
-            <option value="MEDIUM" ${(cfg.text_size || "MEDIUM").toUpperCase() === "MEDIUM" ? "selected" : ""}>Средний (стандарт)</option>
-            <option value="LARGE" ${(cfg.text_size || "MEDIUM").toUpperCase() === "LARGE" ? "selected" : ""}>Крупный (9×15)</option>
+            <option value="SMALL" ${(cfg.text_size || "MEDIUM").toUpperCase() === "SMALL" ? "selected" : ""}>Мелкий</option>
+            <option value="MEDIUM" ${(cfg.text_size || "MEDIUM").toUpperCase() === "MEDIUM" ? "selected" : ""}>Средний</option>
+            <option value="LARGE" ${(cfg.text_size || "MEDIUM").toUpperCase() === "LARGE" ? "selected" : ""}>Крупный</option>
           </select>
         </div>
       </div>
@@ -1132,8 +1159,8 @@ function renderDevices() {
       <div class="toggle-list">
         <label class="toggle-row" for="cfg-latex-${dev.id}">
           <div class="toggle-info">
-            <strong>Формулы LaTeX на экране</strong>
-            <span>Отрисовывает дроби, корни и символы в чате и заметках</span>
+            <strong>Оформление формул</strong>
+            <span>Аккуратное отображение математических формул на экране</span>
           </div>
           <span class="switch">
             <input id="cfg-latex-${dev.id}" type="checkbox" ${cfg.render_latex !== false ? "checked" : ""} />
@@ -1142,8 +1169,8 @@ function renderDevices() {
         </label>
         <label class="toggle-row" for="cfg-graphs-${dev.id}">
           <div class="toggle-info">
-            <strong>Графики и схемы в чате</strong>
-            <span>Камера сама рисует функции, экономику, геометрию, круги Венна и диаграммы</span>
+            <strong>Графики и схемы</strong>
+            <span>Показ графиков, схем и диаграмм в ответах</span>
           </div>
           <span class="switch">
             <input id="cfg-graphs-${dev.id}" type="checkbox" ${cfg.render_graphs !== false ? "checked" : ""} onchange="toggleGraphSettingsRow('${dev.id}')" />
@@ -1155,28 +1182,27 @@ function renderDevices() {
         <div>
           <label>Когда строить графики</label>
           <select id="cfg-gmode-${dev.id}">
-            <option value="AUTO" ${(cfg.graph_mode || "AUTO").toUpperCase() === "AUTO" ? "selected" : ""}>Авто + слот «График»</option>
-            <option value="SLOT_ONLY" ${(cfg.graph_mode || "AUTO").toUpperCase() === "SLOT_ONLY" ? "selected" : ""}>Только слот «График»</option>
+            <option value="AUTO" ${(cfg.graph_mode || "AUTO").toUpperCase() === "AUTO" ? "selected" : ""}>Авто + режим «График»</option>
+            <option value="SLOT_ONLY" ${(cfg.graph_mode || "AUTO").toUpperCase() === "SLOT_ONLY" ? "selected" : ""}>Только режим «График»</option>
           </select>
         </div>
         <div>
           <label>Размер графиков</label>
           <select id="cfg-gsize-${dev.id}">
-            <option value="ADAPTIVE" ${(cfg.graph_size || "ADAPTIVE").toUpperCase() === "ADAPTIVE" ? "selected" : ""}>Адаптивный (100-300 px)</option>
-            <option value="COMPACT" ${(cfg.graph_size || "ADAPTIVE").toUpperCase() === "COMPACT" ? "selected" : ""}>Компактный (100-190 px)</option>
-            <option value="LARGE" ${(cfg.graph_size || "ADAPTIVE").toUpperCase() === "LARGE" ? "selected" : ""}>Крупный (170-300 px)</option>
+            <option value="ADAPTIVE" ${(cfg.graph_size || "ADAPTIVE").toUpperCase() === "ADAPTIVE" ? "selected" : ""}>Адаптивный</option>
+            <option value="COMPACT" ${(cfg.graph_size || "ADAPTIVE").toUpperCase() === "COMPACT" ? "selected" : ""}>Компактный</option>
+            <option value="LARGE" ${(cfg.graph_size || "ADAPTIVE").toUpperCase() === "LARGE" ? "selected" : ""}>Крупный</option>
           </select>
         </div>
       </div>
     `;
 
-    // 6. OTA Accordion
     const otaHtml = state.firmwares.length
       ? renderAccordion(
           `${dev.id}-ota`,
           `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`,
           "ico-amber",
-          "Обновление прошивки (OTA)",
+          "Обновление системы",
           otaStatus,
           `<div class="row" style="margin-bottom:0"><select id="fw-select-${dev.id}">${fwOptions}</select><button class="btn secondary" onclick="requestOta('${dev.id}')">Установить</button></div>`
         )
@@ -1228,7 +1254,7 @@ function renderDevices() {
             `${dev.id}-ai`,
             `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
             "ico-blue",
-            "Нейросеть и промпты",
+            "Нейросеть и режимы",
             `<span class="pill pill-blue">${escapeHtml(modelShortPill)} · 4</span>`,
             aiBody
           )}
@@ -1274,7 +1300,7 @@ function renderDevices() {
             `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
             "ico-cyan",
             "Камера и экран",
-            `<span class="pill pill-off">${escapeHtml(cfg.photo_quality || "SXGA")} · ${bright}%</span>`,
+            `<span class="pill pill-off">${bright}%</span>`,
             camBody
           )}
 
@@ -1300,7 +1326,7 @@ function renderDevices() {
 }
 
 // ============================================================================
-// Device Actions: 2FA Claim, App Store, Config, Notes, OTA, Unbind, API Key
+// Device Actions
 // ============================================================================
 let pendingClaimDeviceId = null;
 
@@ -1439,8 +1465,8 @@ async function toggleDeviceApp(devId, appId, action) {
     openAccordions.add(`${devId}-store`);
     showToast(
       action === "install"
-        ? "Приложение добавлено! Зажмите Низ (1.5с) на камере для скачивания."
-        : "Приложение удалено из очереди (освободится при синхронизации)."
+        ? "Приложение добавлено! Зажмите Низ (1.5с) на камере."
+        : "Приложение удалено (обновится при синхронизации)."
     );
     await loadState();
   } catch (err) {
@@ -1457,8 +1483,9 @@ async function saveDeviceConfig(devId) {
   const promptPresets = DEFAULT_DEVICE_PROMPTS.map((def, idx) => {
     const src = rawDrafts[idx] || def;
     const name = Array.from(String(src.name || "").trim()).slice(0, 7).join("").trim() || def.name;
-    const prompt = String(src.prompt || "").trim() || def.prompt;
-    return { name, prompt };
+    const mode = PROMPT_MODES[src.mode] ? src.mode : def.mode;
+    const custom_prompt = mode === "custom" ? String(src.custom_prompt || "").trim().slice(0, 600) : "";
+    return { name, mode, custom_prompt };
   });
 
   try {
@@ -1469,7 +1496,6 @@ async function saveDeviceConfig(devId) {
         name: document.getElementById(`cfg-name-${devId}`).value,
         config: {
           model_id: document.getElementById(`cfg-model-${devId}`).value,
-          system_prompt: promptPresets[0].prompt,
           prompt_presets: promptPresets,
           camera_sensor: document.getElementById(`cfg-sensor-${devId}`).value,
           photo_quality: document.getElementById(`cfg-quality-${devId}`).value,
@@ -1556,7 +1582,7 @@ async function addDeviceWifi(devId) {
     if (ssidEl) ssidEl.value = "";
     if (passEl) passEl.value = "";
     openAccordions.add(`${devId}-wifi`);
-    showToast("Сеть добавлена в очередь! Зажмите Низ (1.5с) на камере.");
+    showToast("Сеть сохранена! Зажмите Низ (1.5с) на камере.");
     await loadState();
   } catch (err) {
     showToast(err.message);
@@ -1600,7 +1626,7 @@ async function saveDeviceNote(devId) {
     if (titleEl) titleEl.value = "";
     if (bodyEl) bodyEl.value = "";
     openAccordions.add(`${devId}-notes`);
-    showToast("Заметка в очереди! Зажмите Низ (1.5с) на камере или «Обновить» в Заметках.");
+    showToast("Заметка сохранена! Зажмите Низ (1.5с) на камере или «Обновить» в Заметках.");
     await loadState();
   } catch (err) {
     showToast(err.message);
@@ -1681,7 +1707,7 @@ async function saveApiKey() {
     });
     document.getElementById("apiKeyInput").value = "";
     haptic("medium");
-    showToast("Ключ проверен и зашифрован на сервере!");
+    showToast("Ключ проверен и сохранён!");
     await loadState();
   } catch (err) {
     showToast(err.message);
