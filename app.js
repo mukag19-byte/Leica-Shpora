@@ -395,6 +395,15 @@ function toggleGraphSettingsRow(devId) {
   }
 }
 
+function toggleSuperModeRow(devId) {
+  const on = Boolean(document.getElementById(`cfg-super-${devId}`)?.checked);
+  const wrap = document.getElementById(`cfg-qual-wrap-${devId}`);
+  if (wrap) {
+    wrap.style.opacity = on ? "0.45" : "1";
+    wrap.style.pointerEvents = on ? "none" : "auto";
+  }
+}
+
 function estimateBatteryMinutes(cfg) {
   const USABLE_MAH = 470;
   const tx = String(cfg.wifi_tx_power || "MID").toUpperCase();
@@ -711,6 +720,7 @@ function renderButtonsGuideHtml() {
       title: "Камера и предпросмотр",
       rows: [
         ["Средняя (в камере)", "Сделать фото"],
+        ["Низ (в камере)", "Переключить зум (1× / 1.5× / 2×)"],
         ["Верх (в камере)", "Открыть чат с ответами ИИ"],
         ["Средняя (на фото)", "Отправить фото в нейросеть"],
         ["Низ (на фото)", "Переключить быстрый режим (4 слота)"],
@@ -1114,10 +1124,10 @@ function renderDevices() {
             <option value="OV5640" ${cfg.camera_sensor === "OV5640" ? "selected" : ""}>5 МП</option>
           </select>
         </div>
-        <div>
-          <label>Качество фото</label>
+        <div id="cfg-qual-wrap-${dev.id}" style="${cfg.super_mode ? "opacity:0.45;pointer-events:none;" : ""}">
+          <label>Качество фото (1×)</label>
           <select id="cfg-quality-${dev.id}">
-            <option value="SXGA" ${cfg.photo_quality === "SXGA" ? "selected" : ""}>Высокое</option>
+            <option value="SXGA" ${cfg.photo_quality === "SXGA" ? "selected" : ""}>Высокое (стандарт)</option>
             <option value="XGA" ${cfg.photo_quality === "XGA" ? "selected" : ""}>Среднее</option>
             <option value="SVGA" ${cfg.photo_quality === "SVGA" ? "selected" : ""}>Быстрое</option>
           </select>
@@ -1157,6 +1167,16 @@ function renderDevices() {
         <input id="cfg-bright-${dev.id}" type="range" min="10" max="100" step="10" value="${bright}" oninput="updateBrightnessLabel('${dev.id}', this.value)" />
       </div>
       <div class="toggle-list">
+        <label class="toggle-row" for="cfg-super-${dev.id}">
+          <div class="toggle-info">
+            <strong>Супер-режим фото</strong>
+            <span>Полное разрешение камеры на 1× (~3,15 Мп); на 1.5× и 2× работает честный кроп</span>
+          </div>
+          <span class="switch">
+            <input id="cfg-super-${dev.id}" type="checkbox" ${cfg.super_mode ? "checked" : ""} onchange="toggleSuperModeRow('${dev.id}')" />
+            <span class="slider"></span>
+          </span>
+        </label>
         <label class="toggle-row" for="cfg-latex-${dev.id}">
           <div class="toggle-info">
             <strong>Оформление формул</strong>
@@ -1300,7 +1320,7 @@ function renderDevices() {
             `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
             "ico-cyan",
             "Камера и экран",
-            `<span class="pill pill-off">${bright}%</span>`,
+            `<span class="pill ${cfg.super_mode ? "pill-ok" : "pill-off"}">${cfg.super_mode ? "Супер · " : ""}${bright}%</span>`,
             camBody
           )}
 
@@ -1499,6 +1519,7 @@ async function saveDeviceConfig(devId) {
           prompt_presets: promptPresets,
           camera_sensor: document.getElementById(`cfg-sensor-${devId}`).value,
           photo_quality: document.getElementById(`cfg-quality-${devId}`).value,
+          super_mode: Boolean(document.getElementById(`cfg-super-${devId}`)?.checked),
           brightness: Number(document.getElementById(`cfg-bright-${devId}`).value),
           text_size: document.getElementById(`cfg-tsize-${devId}`).value,
           sleep_timeout_sec: Number(document.getElementById(`cfg-sleep-${devId}`).value),
