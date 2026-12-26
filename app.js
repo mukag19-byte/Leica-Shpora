@@ -82,6 +82,9 @@ const DEFAULT_DEVICE_PROMPTS = [
 const devicePromptDrafts = {};
 const deviceActivePromptSlot = {};
 const noteLatexPreviewEnabled = {};
+const gifCoverModeDraft = {};
+const gifSelectedDims = {};
+const gifPrevBlobUrls = {};
 
 const POWER_PRESETS = {
   eco: {
@@ -861,6 +864,7 @@ function renderDevices() {
 
     const installedApps = Array.isArray(dev.installed_apps) ? dev.installed_apps : ["notes"];
     const hasNotesInstalled = installedApps.includes("notes");
+    const hasGifInstalled = installedApps.includes("gif");
 
     // Storage
     const totalKb = Math.max(64, Number(dev.storage_total_kb || 7936));
@@ -1021,6 +1025,47 @@ function renderDevices() {
       <p class="muted" style="margin:8px 0 0;font-size:11px">Для применения зажмите <strong>Низ (1.5с)</strong> на камере.</p>
     ` : `<p class="muted" style="margin:0;font-size:12px">Сохранено 5/5 сетей. Удалите старую, чтобы добавить новую.</p>`;
     const wifiBody = wifiRows + wifiAddForm;
+
+    // 3c. GIF Frame Accordion (1 GIF slot, max 3 uploads/day, auto-purged from server on camera sync)
+    const gifMeta = dev.gif_meta || null;
+    const gifRem = Number(dev.gif_remaining_today ?? 3);
+    const gifLimit = Number(dev.gif_daily_limit ?? 3);
+    const gifCov = gifCoverModeDraft[dev.id] !== undefined ? gifCoverModeDraft[dev.id] : true;
+    const gifCurrentRow = gifMeta
+      ? `<div class="notes-list"><div class="note-row">
+          <div class="note-row-info">
+            <div class="note-row-title">${escapeHtml(gifMeta.name || "GIF")}</div>
+            <div class="note-row-meta">
+              <span>${Math.max(1, Math.round(Number(gifMeta.size || 0) / 1024))} КБ · ${gifMeta.cover ? "Обрезка" : "Целиком"}</span>
+              <span class="pill ${gifMeta.status === "synced" ? "pill-ok" : "pill-warn"}" style="padding:1px 6px;font-size:10px">${gifMeta.status === "synced" ? "На камере" : "Ждёт синхр."}</span>
+            </div>
+          </div>
+          <button type="button" class="btn-mini-del" onclick="deleteDeviceGif('${dev.id}')">Удалить</button>
+        </div></div>`
+      : `<p class="muted" style="margin:0 0 8px;font-size:12px">GIF пока не загружена (хранится 1 файл, новая заменяет старую).</p>`;
+
+    const gifUploadForm = `
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span class="muted" style="margin:0;font-size:12px">Загрузок сегодня осталось:</span>
+        <span class="pill ${gifRem > 0 ? "pill-blue" : "pill-warn"}">${gifRem} / ${gifLimit}</span>
+      </div>
+      <input id="gif-file-${dev.id}" class="gif-file-input" type="file" accept="image/gif,image/*,.gif" ${gifRem <= 0 ? "disabled" : ""} onchange="onGifFileSelect('${dev.id}')" />
+      <div class="gif-preview-box">
+        <div id="gif-ph-${dev.id}" class="gif-preview-ph">Предпросмотр экрана 320×172 (до 480px, до 1.5 МБ)</div>
+        <img id="gif-prev-${dev.id}" class="${gifCov ? "cover" : "contain"}" alt="" />
+      </div>
+      <div class="gif-seg">
+        <button type="button" id="gif-cov-1-${dev.id}" class="chip ${gifCov ? "active" : ""}" onclick="setGifCover('${dev.id}', true)">Обрезать по экрану</button>
+        <button type="button" id="gif-cov-0-${dev.id}" class="chip ${!gifCov ? "active" : ""}" onclick="setGifCover('${dev.id}', false)">Вместить целиком</button>
+      </div>
+      <div id="gif-msg-${dev.id}" class="muted" style="margin:4px 0 8px;font-size:12px"></div>
+      <input id="gif-name-${dev.id}" type="text" maxlength="22" placeholder="Короткое название (необязательно)" style="margin-bottom:8px" ${gifRem <= 0 ? "disabled" : ""} />
+      <button id="gif-up-btn-${dev.id}" type="button" class="btn secondary full" ${gifRem <= 0 ? "disabled" : ""} onclick="uploadDeviceGif('${dev.id}')">
+        ${gifRem > 0 ? "Отправить GIF на камеру" : "Лимит на сегодня исчерпан (3 из 3)"}
+      </button>
+      <p class="muted" style="margin:8px 0 0;font-size:11px">После отправки откройте на камере <strong>GIF-рамка → Загрузить с телефона</strong> или зажмите <strong>Низ (1.5с)</strong>. После скачивания файл сразу удаляется с сервера.</p>
+    `;
+    const gifBody = gifCurrentRow + gifUploadForm;
 
     const powerBody = `
       <div class="battery-est-box">
@@ -1303,6 +1348,15 @@ function renderDevices() {
             "Заметки на камере",
             `<span class="pill pill-blue">${notes.length} / 5</span>`,
             notesRows + notesAddForm
+          ) : ""}
+
+          ${hasGifInstalled ? renderAccordion(
+            `${dev.id}-gif`,
+            `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>`,
+            "ico-purple",
+            "GIF-рамка на камере",
+            `<span class="pill ${gifMeta ? "pill-ok" : "pill-off"}">${gifMeta ? "1 / 1" : "Пусто"}</span>`,
+            gifBody
           ) : ""}
 
           ${renderAccordion(
@@ -1674,6 +1728,129 @@ async function deleteDeviceNote(devId, noteId) {
     });
     openAccordions.add(`${devId}-notes`);
     showToast("Заметка удалена (удалится с камеры при синхронизации)");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function setGifCover(devId, isCover) {
+  gifCoverModeDraft[devId] = Boolean(isCover);
+  const b1 = document.getElementById(`gif-cov-1-${devId}`);
+  const b0 = document.getElementById(`gif-cov-0-${devId}`);
+  const img = document.getElementById(`gif-prev-${devId}`);
+  if (b1) b1.classList.toggle("active", isCover);
+  if (b0) b0.classList.toggle("active", !isCover);
+  if (img) img.className = isCover ? "cover" : "contain";
+}
+
+async function onGifFileSelect(devId) {
+  const input = document.getElementById(`gif-file-${devId}`);
+  const img = document.getElementById(`gif-prev-${devId}`);
+  const ph = document.getElementById(`gif-ph-${devId}`);
+  const msg = document.getElementById(`gif-msg-${devId}`);
+  const nameEl = document.getElementById(`gif-name-${devId}`);
+  const f = input?.files?.[0];
+  if (!f) return;
+
+  gifSelectedDims[devId] = { w: 0, h: 0, isGif: false };
+
+  // Quick magic-bytes check (GIF87a / GIF89a) so non-GIF files are caught immediately
+  let isGif = false;
+  try {
+    const hdr = new Uint8Array(await f.slice(0, 6).arrayBuffer());
+    const sig = String.fromCharCode(...hdr);
+    isGif = sig === "GIF87a" || sig === "GIF89a";
+  } catch {}
+  gifSelectedDims[devId].isGif = isGif;
+
+  if (gifPrevBlobUrls[devId]) {
+    try { URL.revokeObjectURL(gifPrevBlobUrls[devId]); } catch {}
+  }
+  const url = URL.createObjectURL(f);
+  gifPrevBlobUrls[devId] = url;
+
+  if (img) {
+    img.onload = () => {
+      const w = img.naturalWidth || 0;
+      const h = img.naturalHeight || 0;
+      gifSelectedDims[devId] = { w, h, isGif };
+      const kb = Math.max(1, Math.round(f.size / 1024));
+      if (msg) {
+        if (!isGif) {
+          msg.className = "gif-hint-err";
+          msg.textContent = "Нужен именно GIF-файл (.gif), а не обычное фото/видео.";
+        } else if (f.size > 1550000) {
+          msg.className = "gif-hint-err";
+          msg.textContent = `Файл слишком большой (${kb} КБ). Максимум 1.5 МБ.`;
+        } else if (w > 480 || h > 640) {
+          msg.className = "gif-hint-err";
+          msg.textContent = `Размер ${w}×${h}px (макс 480×640px). Уменьшите ширину до <=480px.`;
+        } else {
+          msg.className = "gif-hint-ok";
+          msg.textContent = `Готово: ${w}×${h}px, ${kb} КБ. Нажмите «Отправить GIF на камеру».`;
+        }
+      }
+    };
+    img.src = url;
+    img.style.display = "block";
+  }
+  if (ph) ph.style.display = "none";
+  if (nameEl && !nameEl.value.trim()) {
+    nameEl.value = f.name.replace(/\.gif$/i, "").slice(0, 22);
+  }
+}
+
+async function uploadDeviceGif(devId) {
+  const input = document.getElementById(`gif-file-${devId}`);
+  const nameEl = document.getElementById(`gif-name-${devId}`);
+  const btn = document.getElementById(`gif-up-btn-${devId}`);
+  const f = input?.files?.[0];
+  if (!f) return showToast("Сначала выберите GIF-файл");
+  if (f.size > 1550000) return showToast("GIF больше 1.5 МБ — выберите файл поменьше");
+  const dims = gifSelectedDims[devId] || { w: 0, h: 0, isGif: true };
+  if (dims.isGif === false) return showToast("Нужен настоящий GIF-файл (.gif)");
+  if (dims.w > 480 || dims.h > 640) {
+    return showToast(`Размер GIF ${dims.w}×${dims.h}px (максимум 480×640px)`);
+  }
+
+  haptic("medium");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Загрузка...";
+  }
+  try {
+    const buf = await f.arrayBuffer();
+    const cover = gifCoverModeDraft[devId] !== undefined ? gifCoverModeDraft[devId] : true;
+    const name = (nameEl?.value || f.name || "GIF").trim();
+    const qs = `device_id=${encodeURIComponent(devId)}&name=${encodeURIComponent(name)}&cover=${cover ? "1" : "0"}`;
+    await apiFetch(`/api/devices/gif/upload?${qs}`, {
+      method: "POST",
+      headers: { "Content-Type": "image/gif" },
+      body: buf
+    });
+    openAccordions.add(`${devId}-gif`);
+    showToast("GIF отправлена! Откройте GIF-рамку на камере → Загрузить с телефона.");
+    await loadState();
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Отправить GIF на камеру";
+    }
+  }
+}
+
+async function deleteDeviceGif(devId) {
+  haptic("light");
+  try {
+    await apiFetch("/api/devices/gif/delete", {
+      method: "POST",
+      body: JSON.stringify({ device_id: devId })
+    });
+    openAccordions.add(`${devId}-gif`);
+    showToast("GIF удалена (обновится на камере при синхронизации)");
     await loadState();
   } catch (err) {
     showToast(err.message);

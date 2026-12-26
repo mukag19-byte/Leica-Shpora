@@ -599,6 +599,63 @@ h2 {
   font-size: 12.5px;
   margin-bottom: 10px;
 }
+
+/* GIF Frame Uploader */
+.gif-preview-box {
+  width: 100%;
+  aspect-ratio: 320 / 172;
+  background: #0b0d11;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 8px 0;
+}
+.gif-preview-box img {
+  width: 100%;
+  height: 100%;
+  display: none;
+}
+.gif-preview-box img.cover { object-fit: cover; }
+.gif-preview-box img.contain { object-fit: contain; }
+.gif-preview-ph {
+  font-size: 12px;
+  color: #9aa1ae;
+  text-align: center;
+  padding: 10px;
+}
+.gif-file-input {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 13px;
+}
+.gif-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 8px 0;
+}
+.gif-seg .chip {
+  width: 100%;
+  text-align: center;
+  padding: 8px 6px;
+}
+.gif-hint-err {
+  color: #ef4444;
+  font-size: 12px;
+  margin: 4px 0 8px;
+}
+.gif-hint-ok {
+  color: #16a34a;
+  font-size: 12px;
+  margin: 4px 0 8px;
+}
 .muted a { color: var(--accent); text-decoration: none; font-weight: 600; }
 
 /* Grid & Inputs */
