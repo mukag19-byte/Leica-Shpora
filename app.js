@@ -711,7 +711,8 @@ function renderButtonsGuideHtml() {
       title: "В любом режиме",
       rows: [
         ["Средняя + Низ (2 сек)", "Открыть меню приложений"],
-        ["Верх (3 сек)", "Меню выключения"],
+        ["Верх + Средняя (2 сек)", "Меню выключения (работает и в чате)"],
+        ["Верх (3 сек)", "Меню выключения (вне чата и заметок)"],
         ["Низ (1.5 сек)", "Синхронизация настроек и заметок"],
         ["Средняя (1.5 сек)", "Режим настройки Wi-Fi"]
       ]
@@ -1159,6 +1160,13 @@ function renderDevices() {
           </select>
         </div>
       </div>
+      <div style="margin-bottom:10px">
+        <label>Тема экрана камеры</label>
+        <select id="cfg-uitheme-${dev.id}">
+          <option value="DARK" ${(cfg.ui_theme || "DARK").toUpperCase() !== "LIGHT" ? "selected" : ""}>Тёмная (классическая)</option>
+          <option value="LIGHT" ${(cfg.ui_theme || "DARK").toUpperCase() === "LIGHT" ? "selected" : ""}>Светлая</option>
+        </select>
+      </div>
       <div class="range-wrap">
         <div class="range-top">
           <label style="margin:0">Яркость экрана</label>
@@ -1521,6 +1529,7 @@ async function saveDeviceConfig(devId) {
           photo_quality: document.getElementById(`cfg-quality-${devId}`).value,
           super_mode: Boolean(document.getElementById(`cfg-super-${devId}`)?.checked),
           brightness: Number(document.getElementById(`cfg-bright-${devId}`).value),
+          ui_theme: document.getElementById(`cfg-uitheme-${devId}`)?.value || "DARK",
           text_size: document.getElementById(`cfg-tsize-${devId}`).value,
           sleep_timeout_sec: Number(document.getElementById(`cfg-sleep-${devId}`).value),
           screen_rotation: Number(document.getElementById(`cfg-srot-${devId}`).value),
